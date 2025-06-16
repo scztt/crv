@@ -9,8 +9,20 @@
 cmake_minimum_required(VERSION 3.12)
 set(project_name "ArrayUGens")
 set(CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake_modules ${CMAKE_MODULE_PATH})
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF) # ⬅ disables gnu++23, uses c++23 instead
+add_compile_definitions(_LIBCPP_ENABLE_EXPERIMENTAL)
+####################################################################################################
+
+include(FetchContent)
+
+FetchContent_Declare(
+  Catch2
+  GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+  GIT_TAG        v3.8.1 # Change to latest stable tag if needed
+)
+FetchContent_MakeAvailable(Catch2)
 
 ####################################################################################################
 # load modules
@@ -62,6 +74,19 @@ if (NOVA_SIMD)
 	include_directories(${SC_PATH}/external_libraries/nova-simd)
 endif()
 
+# Check for Clang
+if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(STATUS "Using Clang, enabling optimization remarks")
+
+    # Append flags for optimization reports
+    add_compile_options(
+        -O2
+        -fsave-optimization-record
+        -fdiagnostics-show-option
+        # -Xclang -fdump-record-layouts
+    )
+endif()
+
 include_directories(${SC_PATH}/external_libraries/boost)
 
 ####################################################################################################
@@ -70,6 +95,11 @@ include_directories(${SC_PATH}/external_libraries/boost)
 set(ArrayUGens_cpp_files
     plugins/ArrayUGens/ArrayUGens.cpp
     plugins/ArrayUGens/ArrayUGens.hpp
+    # plugins/ArrayUGens/Grain.cpp
+    # plugins/ArrayUGens/Grain.hpp
+    plugins/ArrayUGens/InterfaceTable.cpp
+    plugins/ArrayUGens/InterfaceTable.hpp
+    # plugins/ArrayUGens/chat_gpt_sandbox.cpp
 )
 set(ArrayUGens_sc_files
     plugins/ArrayUGens/ArrayUGens.sc
@@ -86,10 +116,15 @@ sc_add_server_plugin(
     "${ArrayUGens_schelp_files}"
 )
 
-set_target_properties(ArrayUGens_scsynth PROPERTIES COMPILE_FLAGS "-march=native" )
-set_property(TARGET ArrayUGens_scsynth PROPERTY CXX_STANDARD 20)
-set_target_properties(ArrayUGens_supernova PROPERTIES COMPILE_FLAGS "-march=native" CXX_STANDARD 20)
-set_property(TARGET ArrayUGens_supernova PROPERTY CXX_STANDARD 20)
+# add_executable(
+#     chatgpt_testing
+#     plugins/ArrayUGens/chat_gpt_sandbox.cpp
+# )
+
+# set_target_properties(ArrayUGens_scsynth PROPERTIES COMPILE_FLAGS "-march=native" )
+set_property(TARGET ArrayUGens_scsynth PROPERTY CXX_STANDARD 26)
+# set_target_properties(ArrayUGens_supernova PROPERTIES COMPILE_FLAGS "-march=native" CXX_STANDARD 20)
+set_property(TARGET ArrayUGens_supernova PROPERTY CXX_STANDARD 26)
 
 ####################################################################################################
 ## KFR
@@ -99,15 +134,40 @@ target_link_libraries(ArrayUGens_scsynth PUBLIC kfr)
 target_link_libraries(ArrayUGens_supernova PUBLIC kfr)
 
 ####################################################################################################
+## PFR
+set(ENABLE_TESTS OFF)
+add_subdirectory("third_party/pfr")
+target_link_libraries(ArrayUGens_scsynth PUBLIC boost_pfr)
+target_link_libraries(ArrayUGens_supernova PUBLIC boost_pfr)
+
+
+####################################################################################################
 ## Petra
 # add_subdirectory("third_party/petra")
 # target_link_libraries(ArrayUGens_scsynth PUBLIC petra)
 # target_link_libraries(ArrayUGens_supernova PUBLIC petra)
-target_include_directories(ArrayUGens_scsynth PUBLIC "third_party/petra/include")
-target_include_directories(ArrayUGens_supernova PUBLIC "third_party/petra/include")
+target_include_directories(ArrayUGens_scsynth PUBLIC "plugins/ArrayUGens" "third_party/petra/include")
+target_include_directories(ArrayUGens_supernova PUBLIC "plugins/ArrayUGens" "third_party/petra/include")
 
 # End target ArrayUGens
 ####################################################################################################
+
+add_executable(tests plugins/ArrayUGens/tests.cpp)
+
+target_link_libraries(tests PUBLIC kfr PRIVATE Catch2::Catch2WithMain)
+target_compile_options(
+    tests 
+    PRIVATE
+    -O3
+    -ffast-math
+    -fvectorize
+    -fslp-vectorize
+    -funroll-loops
+    -march=native
+)
+# include(CTest)
+# include(Catch)
+# catch_discover_tests(tests)
 
 ####################################################################################################
 # END PLUGIN TARGET DEFINITION
