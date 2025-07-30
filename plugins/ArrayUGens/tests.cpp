@@ -36,7 +36,7 @@ TEST_CASE("ResampledView interpolates correctly", "[ResampledView]")
     std::array<float, 4> grid = { 0.0f, 1.0f, 2.0f, 3.0f }; // 2x2 grid
     auto block                = makeBlockView(grid.data(), cv<2>, cv<2>);
 
-    constexpr auto input_size   = has_input_size{ block.prop(props::rows_v).strip(), block.prop(props::cols_v).strip() };
+    constexpr auto input_size   = has_input_size{ block.prop(props::rows).untagged(), block.prop(props::cols).untagged() };
     constexpr auto input_offset = has_input_offset{ cv<0>, cv<0> };
     const auto input_rect       = has_input_rect{ input_size, input_offset };
     const auto out_size         = has_size{ cv<5>, cv<5> };

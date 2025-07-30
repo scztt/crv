@@ -3,57 +3,19 @@
 #include <array>
 #include <cmath>
 #include <concepts>
-#include <iostream>
 #include <mdspan>
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
+#include "compile_time_values.hpp"
+#include "type_tools.hpp"
+#include "utility.hpp"
 #include <cassert>
 #include <kfr/all.hpp>
-
-#define ASM_MARKER(label) __asm__("# --- MARKER: " label " ---")
-
-template <typename T>
-struct type_code
-{
-    using type = T;
-};
-
-template <typename... Ts>
-[[deprecated("[type]")]]
-constexpr void print_type()
-{
-}
-
-template <auto... Ts>
-[[deprecated("[type]")]]
-constexpr void print_vals()
-{
-}
-
 #include <string_view>
 
-template <typename T>
-consteval std::string_view get_real_type_name()
-{
-#ifdef __GNUC__
-    std::string_view name = __PRETTY_FUNCTION__;
-    // Extract from "consteval std::string_view get_real_type_name() [with T = actual_type]"
-    size_t start = name.find("T = ") + 4;
-    size_t end   = name.find_last_of(']');
-    return name.substr(start, end - start);
-#elif defined(_MSC_VER)
-    std::string_view name = __FUNCSIG__;
-    // Extract from MSVC signature format
-    size_t start = name.find('<') + 1;
-    size_t end   = name.find_last_of('>');
-    return name.substr(start, end - start);
-#else
-    return typeid(T).name(); // Fallback, may be mangled
-#endif
-}
+#define ASM_MARKER(label) __asm__("# --- MARKER: " label " ---")
 
 template <typename T, size_t Width>
 using simd = kfr::vec<T, Width>;
@@ -64,1014 +26,109 @@ constexpr auto operator"" _u(unsigned long long x) { return static_cast<size_t>(
 
 // --- Range: runtime and compile-time support ---
 
-struct runtime_marker
+template <typename Base>
+struct row_getter : Base
 {
-    template <typename T>
-    constexpr operator T() const
-    {
-        return T{};
-    }
+    constexpr auto const rows() const { return this->get(); }
 };
 
-struct NoTag
+template <typename Base>
+struct col_getter : Base
 {
+    constexpr auto const cols() const { return this->get(); }
 };
 
-template <typename T>
-concept maybe_constant_value = requires {
-    { T::is_constant } -> std::convertible_to<bool>;
+template <typename Base>
+struct row_offset_getter : Base
+{
+    constexpr auto const row_offset() const { return this->get(); }
 };
 
-template <typename T>
-concept is_constant_value = maybe_constant_value<T> && (bool(T::is_constant) == true);
-
-template <typename T>
-concept is_runtime_value = maybe_constant_value<T> && (bool(T::is_constant) == false);
-
-template <typename T>
-concept has_tag = requires { typename T::tag; };
-
-template <typename TagA, typename TagB>
-constexpr bool tag_mismatch_impl()
+template <typename Base>
+struct col_offset_getter : Base
 {
-    if constexpr (std::is_same_v<TagA, NoTag> || std::is_same_v<TagB, NoTag>)
-    {
-        return false;
-    }
-
-    constexpr auto match = std::is_same_v<TagA, TagB>;
-    return !match;
-}
-
-template <typename A, typename B>
-constexpr bool tag_mismatch()
-{
-    if constexpr (has_tag<A> && has_tag<B>)
-    {
-        using TagA = typename A::tag;
-        using TagB = typename B::tag;
-        return tag_mismatch_impl<TagA, TagB>();
-    }
-    else
-    {
-        return false;
-    }
-}
-
-// Helper function to unwrap values - returns the underlying value regardless of type
-template <typename T>
-constexpr auto unwrap_value(T const& value)
-{
-    if constexpr (is_constant_value<T>)
-    {
-        return value.get();
-    }
-    else if constexpr (is_runtime_value<T>)
-    {
-        return value.get();
-    }
-    else
-    {
-        return value;
-    }
-}
-
-template <typename Storage, typename Tag = NoTag>
-struct runtime_value;
-
-template <typename Storage, Storage Value, typename Tag = NoTag>
-struct constant_value;
-
-// Helper to check if all types are constant values
-template <typename... Args>
-constexpr bool all_constant_values = (is_constant_value<Args> && ...);
-
-// Apply wrapper - takes function as template parameter for true compile-time evaluation
-template <auto Func>
-struct apply_wrapper
-{
-    template <typename... Args>
-    constexpr auto operator()(Args const&... args) const;
+    constexpr auto const col_offset() const { return this->get(); }
 };
-
-// Convenience function for creating apply_wrapper instances
-template <auto Func>
-constexpr auto apply_values = apply_wrapper<Func>{};
-
-template <typename T>
-struct equals_mixin
-{
-    constexpr auto operator==(auto const& other) const
-    {
-        return apply_values<[](auto a, auto b) { return a == b; }>(this->get_class(), other);
-    }
-
-    constexpr auto operator!=(auto const& other) const
-    {
-        return apply_values<[](auto a, auto b) { return a != b; }>(this->get_class(), other);
-    }
-
-private:
-    auto get_class() const -> T const& { return static_cast<T const&>(*this); }
-};
-
-template <typename T>
-struct equality_mixin
-{
-    constexpr auto operator<=(auto const& other) const
-    {
-        return apply_values<[](auto a, auto b) { return a <= b; }>(this->get_class(), other);
-    }
-
-    constexpr auto operator<(auto const& other) const
-    {
-        return apply_values<[](auto a, auto b) { return a < b; }>(this->get_class(), other);
-    }
-
-    constexpr auto operator>=(auto const& other) const
-    {
-        return apply_values<[](auto a, auto b) { return a >= b; }>(this->get_class(), other);
-    }
-
-    constexpr auto operator>(auto const& other) const
-    {
-        return apply_values<[](auto a, auto b) { return a > b; }>(this->get_class(), other);
-    }
-
-private:
-    auto get_class() const -> T const& { return static_cast<T const&>(*this); }
-};
-
-template <typename T>
-struct math_ops_mixin
-{
-    constexpr auto operator+(auto const& other) const
-    {
-        return apply_values<[](auto a, auto b) { return a + b; }>(this->get_class(), other);
-    }
-
-    constexpr auto operator-(auto const& other) const
-    {
-        return apply_values<[](auto a, auto b) { return a - b; }>(this->get_class(), other);
-    }
-
-    constexpr auto operator*(auto const& other) const
-    {
-        return apply_values<[](auto a, auto b) { return a * b; }>(this->get_class(), other);
-    }
-
-    constexpr auto operator/(auto const& other) const
-    {
-        return apply_values<[](auto a, auto b) { return a / b; }>(this->get_class(), other);
-    }
-
-    constexpr auto operator%(auto const& other) const
-    {
-        return apply_values<[](auto a, auto b) { return a % b; }>(this->get_class(), other);
-    }
-
-private:
-    auto get_class() const -> T const& { return static_cast<T const&>(*this); }
-};
-
-template <typename T>
-concept supports_equals = requires(T t) {
-    { t == t } -> std::convertible_to<bool>;
-    { t != t } -> std::convertible_to<bool>;
-};
-
-template <typename T>
-concept supports_equality = requires(T t) {
-    { t < t } -> std::convertible_to<bool>;
-    { t <= t } -> std::convertible_to<bool>;
-    { t > t } -> std::convertible_to<bool>;
-    { t >= t } -> std::convertible_to<bool>;
-};
-
-template <typename T>
-concept supports_math_ops = requires(T t) {
-    { t + t } -> std::convertible_to<T>;
-    { t - t } -> std::convertible_to<T>;
-    { t* t } -> std::convertible_to<T>;
-    { t / t } -> std::convertible_to<T>;
-    { t % t } -> std::convertible_to<T>;
-};
-
-struct empty_base
-{
-};
-
-template <typename ValueT, typename T>
-struct mixins : std::conditional<supports_equals<ValueT>, equals_mixin<T>, empty_base>::type, std::conditional<supports_equality<ValueT>, equality_mixin<T>, empty_base>::type, std::conditional<supports_math_ops<ValueT>, math_ops_mixin<T>, empty_base>::type
-{
-};
-
-template <typename Storage, typename Tag>
-struct runtime_value : mixins<Storage, runtime_value<Storage, Tag>>
-{
-    using value_t = Storage;
-    using tag     = Tag;
-
-    template <typename Input>
-    constexpr runtime_value(Input const& v) : value{ static_cast<Storage>(v) }
-    {
-        static_assert((!tag_mismatch<runtime_value, Input>()), "Tag mismatch");
-    }
-
-    template <is_runtime_value Input>
-    constexpr runtime_value(Input const& v) : value{ static_cast<Storage>(v.get()) }
-    {
-        static_assert((!tag_mismatch<runtime_value, Input>()), "Tag mismatch");
-    }
-
-    static constexpr bool is_constant = false;
-    static constexpr auto const_value = runtime_marker{};
-
-    value_t value;
-
-    constexpr auto& get() const { return value; }
-    constexpr auto strip() const { return runtime_value<Storage>{ value }; }
-    constexpr operator value_t() const { return get(); }
-
-    // Comparison operators - always return runtime_value<bool> since this is a runtime value
-    // constexpr auto operator==(auto const& other) const { return runtime_value<bool>{ value == other }; }
-    constexpr auto operator!=(auto const& other) const { return runtime_value<bool>{ value != other }; }
-    constexpr auto operator<(auto const& other) const { return runtime_value<bool>{ value < other }; }
-    constexpr auto operator<=(auto const& other) const { return runtime_value<bool>{ value <= other }; }
-    constexpr auto operator>(auto const& other) const { return runtime_value<bool>{ value > other }; }
-    constexpr auto operator>=(auto const& other) const { return runtime_value<bool>{ value >= other }; }
-};
-
-template <typename Input>
-runtime_value(Input) -> runtime_value<typename std::remove_cvref_t<Input>>;
-
-struct const_init
-{
-};
-
-template <typename Storage, Storage Value, typename Tag>
-struct constant_value
-{
-    using value_t = Storage;
-    using tag     = Tag;
-
-    template <typename Input>
-    constexpr constant_value(Input v)
-    {
-        static_assert(Input::is_constant, "Value must be constant");
-        constexpr auto val = v.get();
-        static_assert(v == Value, "Value mismatch");
-    }
-
-    constexpr constant_value(const_init) {};
-    constexpr constant_value() = default;
-
-    static constexpr bool is_constant = true;
-    static constexpr auto const_value = Value;
-
-    constexpr auto& get() const { return const_value; }
-    constexpr auto strip() const { return constant_value<Storage, Value>{}; }
-    constexpr operator value_t() const { return get(); }
-
-    // Equality operator - be more specific to avoid ambiguity with !=
-    template <typename OtherType>
-    constexpr bool operator==(OtherType const& other) const
-    {
-        return get() == other;
-    }
-
-    // Unified comparison operators using if constexpr
-    template <typename OtherType>
-    constexpr auto operator!=(OtherType const& other) const
-        requires(!std::same_as<OtherType, constant_value>) // Avoid self-comparison ambiguity
-    {
-        if constexpr (is_constant_value<OtherType>)
-        {
-            // Both are constant - return constant_value<bool>
-            return constant_value<bool, (Value != OtherType::const_value)>{};
-        }
-        else
-        {
-            // At least one is runtime - return runtime_value<bool>
-            if constexpr (is_runtime_value<OtherType>)
-            {
-                return runtime_value<bool>{ Value != other.get() };
-            }
-            else
-            {
-                return runtime_value<bool>{ Value != other };
-            }
-        }
-    }
-
-    template <typename OtherType>
-    constexpr auto operator<(OtherType const& other) const
-        requires(!std::same_as<OtherType, constant_value>)
-    {
-        if constexpr (is_constant_value<OtherType>)
-        {
-            // Both are constant - return constant_value<bool>
-            return constant_value<bool, (Value < OtherType::const_value)>{};
-        }
-        else
-        {
-            // At least one is runtime - return runtime_value<bool>
-            if constexpr (is_runtime_value<OtherType>)
-            {
-                return runtime_value<bool>{ Value < other.get() };
-            }
-            else
-            {
-                return runtime_value<bool>{ Value < other };
-            }
-        }
-    }
-
-    template <typename OtherType>
-    constexpr auto operator<=(OtherType const& other) const
-        requires(!std::same_as<OtherType, constant_value>)
-    {
-        if constexpr (is_constant_value<OtherType>)
-        {
-            // Both are constant - return constant_value<bool>
-            return constant_value<bool, (Value <= OtherType::const_value)>{};
-        }
-        else
-        {
-            // At least one is runtime - return runtime_value<bool>
-            if constexpr (is_runtime_value<OtherType>)
-            {
-                return runtime_value<bool>{ Value <= other.get() };
-            }
-            else
-            {
-                return runtime_value<bool>{ Value <= other };
-            }
-        }
-    }
-
-    template <typename OtherType>
-    constexpr auto operator>(OtherType const& other) const
-        requires(!std::same_as<OtherType, constant_value>)
-    {
-        if constexpr (is_constant_value<OtherType>)
-        {
-            // Both are constant - return constant_value<bool>
-            return constant_value<bool, (Value > OtherType::const_value)>{};
-        }
-        else
-        {
-            // At least one is runtime - return runtime_value<bool>
-            if constexpr (is_runtime_value<OtherType>)
-            {
-                return runtime_value<bool>{ Value > other.get() };
-            }
-            else
-            {
-                return runtime_value<bool>{ Value > other };
-            }
-        }
-    }
-
-    template <typename OtherType>
-    constexpr auto operator>=(OtherType const& other) const
-        requires(!std::same_as<OtherType, constant_value>)
-    {
-        if constexpr (is_constant_value<OtherType>)
-        {
-            // Both are constant - return constant_value<bool>
-            return constant_value<bool, (Value >= OtherType::const_value)>{};
-        }
-        else
-        {
-            // At least one is runtime - return runtime_value<bool>
-            if constexpr (is_runtime_value<OtherType>)
-            {
-                return runtime_value<bool>{ Value >= other.get() };
-            }
-            else
-            {
-                return runtime_value<bool>{ Value >= other };
-            }
-        }
-    }
-};
-
-template <auto Func>
-template <typename... Args>
-constexpr auto apply_wrapper<Func>::operator()(Args const&... args) const
-{
-    using result_type = decltype(Func(unwrap_value(args)...));
-
-    if constexpr (all_constant_values<Args...>)
-    {
-        // All arguments are constant - evaluate at compile time
-        constexpr auto result = Func(Args::const_value...);
-        return constant_value<result_type, result>{};
-    }
-    else
-    {
-        // At least one argument is runtime - evaluate at runtime
-        const auto result = runtime_value<result_type>{ Func(unwrap_value(args)...) };
-        print_type<decltype(result)>();
-        return result;
-    }
-}
-
-template <auto V>
-concept is_runtime_marker_value = std::same_as<std::remove_cvref_t<decltype(V)>, runtime_marker>;
-
-template <typename Storage, auto Value, typename Tag = NoTag>
-struct c_value : std::conditional_t<is_runtime_marker_value<Value>, runtime_value<Storage>, constant_value<Storage, static_cast<Storage>(Value), Tag>>
-{
-};
-
-template <is_constant_value Input>
-c_value(Input) -> c_value<typename Input::value_t, Input::const_value>;
-
-template <is_runtime_value Input>
-c_value(Input) -> c_value<typename Input::value_t, runtime_marker{}>;
-
-template <typename Input>
-c_value(Input) -> c_value<Input, runtime_marker{}>;
-
-// Tagged value assert - uses static_assert for constant_value<bool>, runtime assert for runtime_value<bool>
-template <bool Value>
-constexpr void tagged_value_assert(constant_value<bool, Value> const&, const char* message = "Static assertion failed")
-{
-    static_assert(Value, "Static assertion failed");
-}
-
-template <typename Tag>
-constexpr void tagged_value_assert(runtime_value<bool, Tag> const& condition, const char* message = "Runtime assertion failed")
-{
-    assert(condition.get() && message);
-}
-
-// For compatibility with existing code, also accept plain bool (treated as runtime)
-constexpr void tagged_value_assert(bool condition, const char* message = "Runtime assertion failed") { assert(condition && message); }
-
-template <typename T>
-constexpr auto unwrap_const_value();
-
-template <auto... Consts>
-struct const_pack
-{
-    template <template <auto...> typename BaseT>
-    using apply = BaseT<Consts...>;
-
-    static constexpr auto append(auto newConst) { return const_pack<Consts..., newConst>{}; }
-
-    static constexpr auto size   = sizeof...(Consts);
-    static constexpr auto values = std::make_tuple(Consts...);
-
-    template <size_t Index, auto Value, size_t I, typename Pack>
-    static constexpr auto replace_impl()
-    {
-        if constexpr (Index == I)
-        {
-            using Next = decltype(Pack::append(Value));
-            return replace_impl<Index, Value, I + 1, Next>();
-        }
-        else if constexpr (Index == size)
-        {
-            return Pack{};
-        }
-        else
-        {
-            using Next = decltype(Pack::append(std::get<I>(values)));
-            return replace_impl<Index, Value, I + 1, Next>();
-        }
-    }
-
-    template <size_t Index, auto Value>
-    static constexpr auto replace()
-    {
-        return replace_impl<Index, Value, 0, const_pack<>>();
-    }
-};
-
-template <auto V>
-concept is_const_pack = requires { V.values; };
-
-template <typename T>
-concept has_const_values = requires(T t) { typename T::const_values_t; };
-
-template <typename Expected, typename V>
-constexpr auto unwrap_const_value_for()
-{
-    constexpr auto constructed = Expected{ std::declval<V>() };
-    return constructed.const_values;
-}
-
-template <typename... T>
-constexpr auto unwrap_const_values()
-{
-    return const_pack<unwrap_const_value<T>()...>{};
-}
-
-template <auto... Values>
-using Unwrapper = const_pack<unwrap_const_value<std::remove_cvref_t<decltype(Values)>()>...>;
-
-template <typename T>
-constexpr auto unwrap_const_value()
-{
-    using Base = std::remove_cvref_t<T>;
-
-    if constexpr (has_const_values<Base>)
-    {
-        // return decltype(Base::const_values)::unwrapped_values;
-        using U = Base::const_values_t::template apply<Unwrapper>;
-        return Base::const_values;
-    }
-    else if constexpr (is_constant_value<Base>)
-    {
-        return Base::const_value;
-    }
-    else
-    {
-        return runtime_marker{};
-    }
-}
-
-template <auto V>
-constexpr auto unwrap_const_value_v()
-{
-    return unwrap_const_value<decltype(V)>();
-}
-
-template <auto V, typename T = std::remove_cvref_t<decltype(V)>>
-constexpr auto cv{ c_value<T, V>{} };
-
-constexpr auto r = runtime_value{ 10 };
-static_assert(r.is_constant == false);
-constexpr auto a = c_value{ 10 };
-static_assert(a.is_constant == false);
-constexpr auto b = c_value{ r };
-static_assert(b.is_constant == false);
-static_assert(std::is_same_v<decltype(a), decltype(b)>);
-
-constexpr auto c = cv<10>;
-static_assert(c.is_constant == true);
-constexpr auto d = c_value{ c };
-static_assert(std::is_same_v<decltype(c), decltype(d)>);
-
-template <typename Storage, typename Tag = NoTag>
-struct tag_spec
-{
-    using storage = Storage;
-    using tag     = Tag;
-};
-
-template <typename T>
-concept is_tag_spec = requires(T t) {
-    typename T::storage;
-    typename T::tag;
-};
-
-template <is_tag_spec Spec, auto ConstValue>
-struct tagged_value : c_value<typename Spec::storage, ConstValue, typename Spec::tag>
-{
-    using base = c_value<typename Spec::storage, ConstValue, typename Spec::tag>;
-
-    using spec    = Spec;
-    using tag     = Spec::tag;
-    using value_t = Spec::storage;
-
-    static constexpr auto as_const(auto NewConstValue) { return tagged_value<Spec, NewConstValue>{ NewConstValue }; };
-
-    template <typename NewSpec>
-    constexpr auto as()
-    {
-        return tagged_value<NewSpec, ConstValue>{ this->get() };
-    }
-
-    template <typename InSpec, auto NewConstValue>
-    using replace_with_const = std::conditional_t<std::is_same_v<InSpec, Spec>, tagged_value<InSpec, NewConstValue>, tagged_value<InSpec, ConstValue>>;
-
-    template <typename Input>
-    constexpr tagged_value(Spec, Input v) : base{ v }
-    {
-        static_assert((!tag_mismatch<tagged_value, Input>()), "Tag mismatch");
-    }
-
-    template <typename Input>
-    constexpr tagged_value(Input v) : base{ v }
-    {
-        static_assert((!tag_mismatch<tagged_value, Input>()), "Tag mismatch");
-    }
-};
-
-template <is_tag_spec Spec, typename Input>
-tagged_value(Spec, Input) -> tagged_value<Spec, unwrap_const_value<Input>()>;
 
 // // clang-format off
 namespace props
 {
 
-using rows       = tag_spec<size_t, struct row_tag>;
-using cols       = tag_spec<size_t, struct col_tag>;
-using row_offset = tag_spec<size_t, struct row_offset_tag>;
-using col_offset = tag_spec<size_t, struct col_offset_tag>;
-using fill_range = tag_spec<bool, struct fill_range_tag>;
-
-constexpr auto rows_v       = rows{};
-constexpr auto cols_v       = cols{};
-constexpr auto row_offset_v = row_offset{};
-constexpr auto col_offset_v = col_offset{};
-constexpr auto fill_range_v = fill_range{};
+constexpr auto rows       = tag_spec{ type_code_v<size_t>, options{ tag_v<struct row_tag>, mixin_option<row_getter>{} } };
+constexpr auto cols       = tag_spec{ type_code_v<size_t>, options{ tag_v<struct col_tag>, mixin_option<col_getter>{} } };
+constexpr auto fill_range = tag_spec{ type_code_v<bool>, options{ tag_v<struct fill_range_tag> } };
 
 }; // namespace props
 // // clang-format on
 
-template <auto Cv>
-struct has_rows : tagged_value<props::rows, Cv>
+using has_rows   = property<props::rows>;
+using has_size   = properties<property<props::rows>, property<props::cols>>;
+using has_offset = properties<property<props::rows>, property<props::cols>>;
+
+constexpr auto row = has_rows::make(cv<10>);
+static_assert(row.get() == 10);
+static_assert(row.rows() == 10);
+
+static_assert(is_aggregate_value<has_size>);
+
+constexpr auto size = has_size::make(cv<0>, cv<1>);
+constexpr auto off  = has_offset::make(cv<2>, cv<3>);
+
+static_assert(size[props::rows] == 0);
+static_assert(size[props::cols] == 1);
+static_assert(off[props::rows] == 2);
+static_assert(off[props::cols] == 3);
+
+namespace props
 {
-    using base = tagged_value<props::rows, Cv>;
-    using base::base;
+constexpr auto size   = tag_spec{ type_code_v<has_size>, options{ tag_v<struct size_tag> } };
+constexpr auto offset = tag_spec{ type_code_v<has_offset>, options{ tag_v<struct offset_tag> } };
+} // namespace props
 
-    constexpr auto const rows() const { return base::get(); }
-};
+using rect_t        = properties<property<props::size>, property<props::offset>>;
+constexpr auto rect = rect_t::make(size, off);
 
-template <typename Input>
-has_rows(Input) -> has_rows<unwrap_const_value<Input>()>;
+constexpr auto tags      = join_tags(tag<struct A, struct B>{}, tag<struct C, struct D>{});
+constexpr auto options_2 = options{ tags }.retagged(tag<struct Z>{});
 
-template <auto Cv>
-struct has_cols : tagged_value<props::cols, Cv>
+static_assert(rect[props::size, props::rows] == 0);
+static_assert(rect[props::size, props::cols] == 1);
+static_assert(rect[props::offset, props::rows] == 2);
+static_assert(rect[props::offset, props::cols] == 3);
+
+static_assert(has_size::make(cv<10>, cv<11>)[props::rows] == 10);
+static_assert(sizeof(decltype(has_size::make(cv<10>, cv<10>))) == 1);
+static_assert(sizeof(has_size::make(cv<10>, cv<10>)) == 1);
+static_assert(sizeof(has_size::make(cv<10>, 10)) == sizeof(size_t));
+static_assert(sizeof(has_size::make(10, 10)) == sizeof(size_t) * 2);
+constexpr auto sz = has_size::make(10, 10);
+static_assert(decltype(has_rows::make(10))::is_constant != true);
+static_assert(decltype(has_rows::make(10))::replace_with_const<props::rows, 10>::is_constant == true);
+static_assert(has_size::make(10, 10).prop(props::rows).is_constant != true);
+
+constexpr auto sz2 = sz.as_const(props::rows, cv<(size_t)123>);
+
+constexpr auto test(int r, int c)
 {
-    using base = tagged_value<props::cols, Cv>;
-    using base::base;
-
-    constexpr auto const cols() const { return base::get(); }
-};
-
-template <typename Input>
-has_cols(Input) -> has_cols<unwrap_const_value<Input>()>;
-
-template <auto Cv>
-struct has_fill_range : tagged_value<props::fill_range, Cv>
-{
-    using base = tagged_value<props::fill_range, Cv>;
-    using base::base;
-
-    constexpr auto const fill_range() const { return base::get(); }
-};
-
-template <typename Input>
-has_fill_range(Input) -> has_fill_range<unwrap_const_value<Input>()>;
-
-template <auto Cv>
-struct has_row_offset : tagged_value<props::row_offset, Cv>
-{
-    using base = tagged_value<props::row_offset, Cv>;
-    using base::base;
-
-    constexpr auto const row_offset() const { return base::get(); }
-};
-
-template <typename Input>
-has_row_offset(Input) -> has_row_offset<unwrap_const_value<Input>()>;
-
-template <auto Cv>
-struct has_col_offset : tagged_value<props::col_offset, Cv>
-{
-    using base = tagged_value<props::col_offset, Cv>;
-    using base::base;
-
-    constexpr auto const col_offset() const { return base::get(); }
-};
-
-template <typename Input>
-has_col_offset(Input) -> has_col_offset<unwrap_const_value<Input>()>;
-
-template <typename Tag, typename T>
-constexpr bool matches_tag = std::is_same_v<T, Tag>;
-
-template <typename T>
-concept has_subtypes = requires(T t) { typename T::subtypes; };
-
-template <typename Tag, typename Tuple, std::size_t I = 0>
-consteval auto matching_type_impl()
-{
-    if constexpr (I >= std::tuple_size_v<Tuple>)
-    {
-        return type_code<void>{};
-    }
-    else
-    {
-        using T = std::tuple_element_t<I, Tuple>;
-
-        if constexpr (has_subtypes<T>)
+    constexpr auto v         = properties<property<props::rows>, property<props::cols>>::make(4, 6);
+    constexpr auto row_hoist = hoist::const_vals<props::rows, 1, 2, 3, 4, 5, 6, 7, 8>{};
+    constexpr auto col_hoist = hoist::const_vals<props::cols, 1, 2, 3, 4, 5, 6, 7, 8>{};
+    size_t row_val;
+    size_t col_val;
+    hoist::hoist(
+        [&](auto props)
         {
-            constexpr auto code = matching_type_impl<Tag, typename T::subtypes>();
-            if constexpr (!std::is_same_v<typename decltype(code)::type, void>)
-            {
-                return code;
-            }
-            else
-            {
-                return matching_type_impl<Tag, Tuple, I + 1>();
-            }
-        }
-        else
-        {
-            if constexpr (matches_tag<Tag, typename T::tag>)
-            {
-                return type_code<std::tuple_element_t<I, Tuple>>{};
-            }
-            else
-            {
-                return matching_type_impl<Tag, Tuple, I + 1>();
-            }
-        }
-    }
+            row_val = props[props::rows];
+            col_val = props[props::cols];
+        },
+        v, row_hoist, r, col_hoist, c);
+    return std::make_pair(row_val, col_val);
 }
+static_assert(test(3, 4).first == 3);
+static_assert(test(3, 4).second == 4);
 
-template <typename Tag, typename Tuple, std::size_t I = 0>
-consteval auto matching_type_index_impl()
-{
-    if constexpr (I >= std::tuple_size_v<Tuple>)
-    {
-        return -1;
-    };
-
-    using T = std::tuple_element_t<I, Tuple>;
-
-    if constexpr (has_tag<T>)
-    {
-        if constexpr (matches_tag<Tag, typename T::tag>)
-        {
-            return I;
-        }
-        else
-        {
-            return matching_type_index_impl<Tag, Tuple, I + 1>();
-        }
-    }
-    else
-    {
-        return -1;
-    }
-}
-
-template <typename Tag, typename Tuple>
-using matching_type = decltype(matching_type_impl<Tag, Tuple>())::type;
-
-template <typename Tag, typename Tuple>
-constexpr auto matching_type_index = matching_type_index_impl<Tag, Tuple>();
-
-template <template <auto...> typename T, auto Value>
-struct infer_base
-{
-    using base = T<Value>;
-};
-
-template <template <auto...> typename T, auto... Args, const_pack<Args...> Value>
-struct infer_base<T, Value>
-{
-    using base = T<Args...>;
-};
-
-template <auto... Args>
-constexpr auto first()
-{
-    return Args...[0];
-}
-
-template <template <auto...> typename... BaseT>
-struct properties
-{
-    template <auto... Consts>
-    struct base_impl : infer_base<BaseT, Consts>::base...
-    {
-        static_assert(sizeof...(BaseT) == sizeof...(Consts), "Must provide a constant value for each property.");
-
-        using const_values_t               = const_pack<Consts...>;
-        static constexpr auto const_values = const_pack<Consts...>{};
-        using subtypes                     = std::tuple<BaseT<Consts>...>;
-        static constexpr auto subtypes_v   = std::tuple<type_code<BaseT<Consts>>...>{};
-        static constexpr auto is_constant  = (BaseT<Consts>::is_constant && ...);
-
-        template <typename Spec, auto NewConstValue>
-        using replace_with_const = base_impl<BaseT<Consts>::template replace_with_const<Spec, NewConstValue>::const_value...>;
-
-        constexpr base_impl(base_impl&)       = default;
-        constexpr base_impl(const base_impl&) = default;
-
-        template <typename... U>
-            requires(sizeof...(U) == sizeof...(Consts))
-        constexpr base_impl(U&&... inputs) : infer_base<BaseT, Consts>::base(std::forward<U>(inputs))...
-        {
-        }
-
-        template <is_tag_spec Spec>
-        static constexpr auto prop_t(Spec = {})
-        {
-            using Type = matching_type<typename Spec::tag, subtypes>;
-            return type_code<Type>{};
-        }
-
-        template <is_tag_spec Spec>
-        constexpr auto prop(Spec = {}) const
-        {
-            return prop<typename Spec::tag>();
-        }
-
-        template <typename Tag>
-        constexpr auto prop() const
-        {
-            using DetectedBase = matching_type<Tag, std::tuple<BaseT<Consts>...>>;
-            return static_cast<DetectedBase const&>(*this);
-        }
-
-        template <is_tag_spec Spec>
-        constexpr auto operator[](Spec spec = {}) const
-        {
-            return prop(spec).get();
-        }
-
-        template <size_t Index>
-        constexpr auto prop_at() const
-        {
-            using Base = std::tuple_element_t<Index, std::tuple<BaseT<Consts>...>>;
-            return static_cast<Base const&>(*this);
-        }
-
-        template <is_tag_spec Spec>
-        constexpr auto value_at(Spec = {}) const
-        {
-            using DetectedBase   = matching_type<typename Spec::tag, std::tuple<BaseT<Consts>...>>;
-            constexpr auto value = DetectedBase::get();
-            return DetectedBase::get();
-        }
-
-        template <size_t Index>
-        constexpr auto value_at() const
-        {
-            using Base = std::tuple_element_t<Index, std::tuple<BaseT<Consts>...>>;
-            return Base::get();
-        }
-
-        template <typename NewType, size_t I = 0, typename... Args>
-        static constexpr auto as_const_impl(const auto& source, Args... args)
-        {
-            if constexpr (I == std::tuple_size_v<subtypes>)
-            {
-                return NewType{ args... };
-            }
-            else
-            {
-                using NewSubType = std::remove_cvref_t<std::tuple_element_t<I, typename NewType::subtypes>>;
-                if constexpr (NewSubType::is_constant)
-                {
-                    return as_const_impl<NewType, I + 1>(source, args..., const_init{});
-                }
-                else
-                {
-                    return as_const_impl<NewType, I + 1>(source, args..., source->template prop_at<I>());
-                }
-            }
-        }
-
-        template <typename Spec>
-        constexpr auto as_const(Spec, auto newConstValue) const
-        {
-            using NewType = replace_with_const<Spec, newConstValue>;
-            return as_const_impl<NewType>(this);
-        }
-    };
-
-    template <auto CT, typename Seq>
-    struct base_unwrapped;
-
-    template <auto CT, std::size_t... Is>
-    struct base_unwrapped<CT, std::index_sequence<Is...>> : BaseT<std::get<Is>(decltype(CT)::values)>...
-    {
-        static_assert(sizeof...(BaseT) == sizeof...(Is), "Must provide a constant value for each property.");
-        using type = base_impl<std::get<Is>(decltype(CT)::values)...>;
-    };
-
-    template <auto... ConstValues>
-    static constexpr auto make_base()
-    {
-        if constexpr (sizeof...(ConstValues) == 1 && is_const_pack<ConstValues...[0]>)
-        {
-            constexpr auto ConstPack = ConstValues...[0];
-            using BaseType           = typename base_unwrapped<ConstPack, std::make_index_sequence<ConstPack.size>>::type;
-            return type_code<BaseType>{};
-        }
-        else
-        {
-            using BaseType = base_impl<ConstValues...>;
-            return type_code<BaseType>{};
-        }
-    }
-
-    template <auto... ConstValues>
-    using base = decltype(make_base<ConstValues...>())::type;
-};
-
-template <auto... Consts>
-struct has_size : properties<has_rows, has_cols>::base<Consts...>
-{
-    using base = properties<has_rows, has_cols>::base<Consts...>;
-    using base::base;
-};
-
-template <typename... Inputs>
-has_size(Inputs...) -> has_size<unwrap_const_value<Inputs>()...>;
-
-template <typename T>
-concept is_size = requires(T t) {
-    { t.rows() } -> std::convertible_to<size_t>;
-    { t.cols() } -> std::convertible_to<size_t>;
-};
-
-template <auto... Cvs>
-struct has_offset : properties<has_row_offset, has_col_offset>::base<Cvs...>
-{
-    using base = properties<has_row_offset, has_col_offset>::base<Cvs...>;
-    using base::base;
-};
-
-template <typename... Inputs>
-has_offset(Inputs...) -> has_offset<unwrap_const_value<Inputs>()...>;
-
-template <auto... Cvs>
-struct rect : properties<has_size, has_offset>::base<Cvs...>
-{
-    using base = properties<has_size, has_offset>::base<Cvs...>;
-    using base::base;
-};
-
-template <typename... Inputs>
-rect(Inputs...) -> rect<unwrap_const_value<Inputs>()...>;
-
-// static_assert(std::is_same_v<decltype(c_value{ 10 }), c_value<int, runtime_marker{}>>);
-// static_assert(std::is_same_v<decltype(c_value{ cv<10> }), c_value<int, 10>>);
-// static_assert(!c_value{ 10 }.is_constant);
-// static_assert(c_value{ cv<10> }.is_constant);
-// static_assert(c_value{ cv<10> }.get() == 10);
-// static_assert(c_value{ 10 }.get() == 10);
-// static_assert(sizeof(c_value{ 10 }) == sizeof(int));
-// static_assert(sizeof(c_value{ cv<10> }) == 1);
-
-// static_assert(sizeof(has_size{ cv<10>, cv<10> }) == 1);
-const auto size = has_size{ cv<0>, cv<0> };
-const auto off  = has_offset{ cv<0>, cv<0> };
-
-static_assert(std::is_base_of<properties<has_rows, has_cols>::base_impl<0, 0>, decltype(size)>::value);
-static_assert(std::is_base_of<properties<has_rows, has_cols>::base<unwrap_const_value_v<cv<0>>(), unwrap_const_value_v<cv<0>>()>, decltype(size)>::value);
-static_assert(std::is_base_of<properties<has_row_offset, has_col_offset>::base_impl<0, 0>, decltype(off)>::value);
-
-using rect_t = rect<unwrap_const_value<decltype(size)>(), unwrap_const_value<decltype(off)>()>;
-using subs   = rect_t::subtypes;
-static_assert(std::is_same<decltype(unwrap_const_value<decltype(size)>()), const_pack<0, 0>>::value);
-static_assert(std::is_base_of<properties<has_size, has_offset>::base<const_pack<0, 0>{}, const_pack<0, 0>{}>, rect_t>::value);
-constexpr auto bar = rect_t{ size, off };
-
-static_assert(sizeof(rect{ has_size{ cv<0>, cv<0> }, has_offset{ cv<0>, cv<0> } }) == 1);
-static_assert(sizeof(rect{ has_size{ cv<0>, cv<0> }, has_offset{ cv<0>, cv<0> } }) == 1);
-
-constexpr auto consts = const_pack<unwrap_const_value<decltype(cv<10>)>(), unwrap_const_value<decltype(cv<10>)>()>{};
-static_assert(has_size<consts>{ cv<10>, cv<10> }.cols() == 10);
-
-static_assert(has_rows{ cv<10> }.rows() == 10);
-static_assert(has_rows{ cv<10> }.is_constant);
-
-static_assert(sizeof(has_rows{ cv<10_u> }) == 1);
-
-static_assert(sizeof(size_t) == 8);
-static_assert(has_size{ cv<10>, cv<10> }.rows() == 10);
-static_assert(!tag_mismatch<decltype(has_rows{ cv<10> }), decltype(has_rows{ cv<10> })>());
-static_assert(tag_mismatch<decltype(has_rows{ cv<10> }), decltype(has_cols{ cv<10> })>());
-
-static_assert(has_size{ has_rows{ cv<10> }, cv<11> }.rows() == 10);
-static_assert(has_size{ has_rows{ cv<10> }, cv<11> }[props::rows_v] == 10);
-static_assert(sizeof(decltype(has_size{ cv<10>, cv<10> })) == 1);
-static_assert(sizeof(has_size{ cv<10>, cv<10> }) == 1);
-static_assert(sizeof(has_size{ cv<10>, 10 }) == sizeof(size_t));
-static_assert(sizeof(has_size{ 10, 10 }) == sizeof(size_t) * 2);
-constexpr auto sz = has_size{ 10, 10 };
-static_assert(decltype(has_rows{ 10 })::is_constant != true);
-static_assert(decltype(has_rows{ 10 })::replace_with_const<props::rows, 10>::is_constant == true);
-static_assert(has_size{ 10, 10 }.prop(props::rows_v).is_constant != true);
-// static_assert(decltype(has_size{ 10, 10 })::replace_with_const<props::rows, 10>::prop_t<props::rows>::is_constant == true);
-// const auto sz1 = sz.as_const<props::rows, cv<10>>();
-constexpr auto sz2 = sz.as_const(props::rows_v, cv<123>);
-// static_assert(decltype(sz2)::template prop_t<props::rows>::is_constant == true);
-
-template <auto... Cvs>
-struct has_range : properties<has_rows, has_row_offset>::base<Cvs...>
-{
-    using base = properties<has_rows, has_row_offset>::base<Cvs...>;
-    using base::base;
-};
-
-template <typename... Inputs>
-has_range(Inputs...) -> has_range<unwrap_const_value<Inputs>()...>;
-
-template <is_size Size>
+template <typename Size>
+    requires(Size::properties_base.is_a(has_size{}))
 constexpr auto make_md_span(Size size, auto* ptr)
 {
     using value_t = std::remove_pointer_t<decltype(ptr)>;
@@ -1108,19 +165,20 @@ struct max_value
 template <typename... Sizes>
 constexpr auto makeMaxSize(const Sizes&... sizes)
 {
-    constexpr size_t R = max_value<typename decltype(Sizes::prop_t(props::cols_v))::type...>::value();
-    constexpr size_t C = max_value<typename decltype(Sizes::prop_t(props::rows_v))::type...>::value();
-    const size_t rows  = std::max({ sizes.rows()... });
-    const size_t cols  = std::max({ sizes.cols()... });
+    constexpr size_t R = max_value<typename decltype(Sizes::prop_t(props::cols))::type...>::value();
+    constexpr size_t C = max_value<typename decltype(Sizes::prop_t(props::rows))::type...>::value();
+
+    const size_t rows = std::max({ sizes.rows()... });
+    const size_t cols = std::max({ sizes.cols()... });
 
     if constexpr (R != std::dynamic_extent && C != std::dynamic_extent)
-        return has_size{ cv<C>, cv<R> };
+        return has_size::make(cv<C>, cv<R>);
     else if constexpr (R != std::dynamic_extent)
-        return has_size{ cv<C>, cols };
+        return has_size::make(cv<C>, cols);
     else if constexpr (C != std::dynamic_extent)
-        return has_size(rows, cv<R>);
+        return has_size::make(rows, cv<R>);
     else
-        return has_size(rows, cols);
+        return has_size::make(rows, cols);
 }
 
 template <typename... Inputs>
@@ -1129,9 +187,9 @@ constexpr auto maxSizeFromInputs(const Inputs&... inputs)
     return makeMaxSize(inputs.extents()...);
 }
 
-constexpr auto sa = has_size{ cv<10>, cv<20> };
-constexpr auto sb = has_size{ cv<30>, cv<10> };
-constexpr auto sc = has_size{ 10, cv<20> };
+constexpr auto sa = has_size::make(cv<10>, cv<20>);
+constexpr auto sb = has_size::make(cv<30>, cv<10>);
+constexpr auto sc = has_size::make(10, cv<20>);
 static_assert(makeMaxSize(sa, sb).rows() == 30);
 static_assert(makeMaxSize(sa, sb).cols() == 20);
 
@@ -1324,12 +382,12 @@ struct Subview
     SizeType size_info;
     OffsetType offset_info;
 
-    constexpr Subview(InputView in, SizeType ex, OffsetType off = has_offset{ cv<0>, cv<0> }) : input(std::move(in)), size_info(std::move(ex)), offset_info(std::move(off)) {}
+    constexpr Subview(InputView in, SizeType ex, OffsetType off = has_offset::make(cv<0>, cv<0>)) : input(std::move(in)), size_info(std::move(ex)), offset_info(std::move(off)) {}
 
     template <typename I, typename J>
     constexpr value_type operator()(I i, J j) const
     {
-        return input(offset_info.row_offset() + i, offset_info.col_offset() + j);
+        return input(offset_info.rows() + i, offset_info.cols() + j);
     }
 
     constexpr auto rows() const { return size_info.rows(); }
@@ -1399,14 +457,14 @@ struct BlockView : SizeT
 
     constexpr auto extents() const { return static_cast<const SizeT&>(*this); }
 
-    constexpr auto subview(auto ext, auto off = has_offset{ cv<0>, cv<0> }) const { return Subview{ *this, ext, off }; }
+    constexpr auto subview(auto ext, auto off = has_offset::make(cv<0>, cv<0>)) const { return Subview{ *this, ext, off }; }
 };
 
 // Convenience factory
 template <typename T, typename R, typename C>
 auto makeBlockView(T* data, R rows, C cols)
 {
-    const auto ext = has_size{ rows, cols };
+    const auto ext = has_size::make(rows, cols);
     return BlockView<T, decltype(ext)>(data, ext);
 }
 
@@ -1420,7 +478,7 @@ struct ScalarView
 
     constexpr ScalarView(T v) : value(v) {}
 
-    constexpr auto extents() const { return has_size{ cv<1>, cv<1> }; }
+    constexpr auto extents() const { return has_size::make(cv<1>, cv<1>); }
     constexpr T operator()(size_t, size_t) const { return value; }
     constexpr size_t rows() const { return 1; }
     constexpr size_t cols() const { return 1; }
@@ -1454,6 +512,426 @@ constexpr auto operator"" _s(long double x) { return ScalarView<long double>(sta
 
 // --- Expression View (lazy evaluation) ---
 
+// Step: 0, 1, 2..N
+// Mul:
+
+template <typename T>
+constexpr auto counted(T const& tuple, auto... values)
+{
+    return std::make_tuple(values...) | std::transform([&](const auto& value) { return std::ranges::count(tuple, value); });
+}
+
+enum class FDStepType : size_t
+{
+    Constant,
+    Linear,
+    Polynomial,
+    Composite
+};
+
+template <typename ValueT, FDStepType StepType>
+struct FiniteDifferenceStep
+{
+    using value_type                = ValueT;
+    static constexpr auto step_type = StepType;
+};
+
+// Represents constant sequence: [c, c, c, ...]
+template <typename ValueT>
+struct ConstantStep : FiniteDifferenceStep<ValueT, FDStepType::Constant>
+{
+    ValueT value; // The constant value
+};
+
+// Represents linear sequence: [start, start+step, start+2*step, ...]
+template <typename ValueT>
+struct LinearStep : FiniteDifferenceStep<ValueT, FDStepType::Linear>
+{
+    ValueT start; // Starting value
+    ValueT step; // Common difference
+};
+
+// Represents degree N polynomial sequence
+// For degree N polynomial: a_N * n^N + a_(N-1) * n^(N-1) + ... + a_1 * n + a_0
+template <typename ValueT, size_t N>
+struct PolynomialStep : FiniteDifferenceStep<ValueT, FDStepType::Polynomial>
+{
+    static constexpr size_t degree = N;
+    std::array<ValueT, N + 1> coeffs; // coeffs[i] = coefficient of n^i
+
+    // Constructor for easy initialization
+    template <typename... Args>
+    constexpr PolynomialStep(Args&&... args) : coeffs{ std::forward<Args>(args)... }
+    {
+    }
+};
+
+template <typename ValueT, size_t M, size_t N>
+constexpr auto add_polynomials(const PolynomialStep<ValueT, M>& a, const PolynomialStep<ValueT, N>& b)
+{
+    constexpr size_t result_degree = std::max(M, N);
+    PolynomialStep<ValueT, result_degree> result{};
+
+    // Add corresponding coefficients
+    for (size_t i = 0; i <= std::min(M, N); ++i)
+    {
+        result.coeffs[i] = a.coeffs[i] + b.coeffs[i];
+    }
+
+    // Copy remaining coefficients from the higher degree polynomial
+    if constexpr (M > N)
+    {
+        for (size_t i = N + 1; i <= M; ++i)
+        {
+            result.coeffs[i] = a.coeffs[i];
+        }
+    }
+    else if constexpr (N > M)
+    {
+        for (size_t i = M + 1; i <= N; ++i)
+        {
+            result.coeffs[i] = b.coeffs[i];
+        }
+    }
+
+    return result;
+}
+
+template <typename ValueT, size_t M, size_t N>
+constexpr auto multiply_polynomials(const PolynomialStep<ValueT, M>& a, const PolynomialStep<ValueT, N>& b)
+{
+    constexpr size_t result_degree = M + N;
+    PolynomialStep<ValueT, result_degree> result{};
+
+    // Multiply polynomials: (Σa_i*x^i) * (Σb_j*x^j) = Σ(Σa_i*b_j)*x^(i+j)
+    for (size_t i = 0; i <= M; ++i)
+    {
+        for (size_t j = 0; j <= N; ++j)
+        {
+            result.coeffs[i + j] += a.coeffs[i] * b.coeffs[j];
+        }
+    }
+    return result;
+}
+
+// Multiply_Fold_Rules implementation
+template <typename A, typename B>
+constexpr auto multiply_fold(A a, B b)
+{
+    static_assert(std::is_same_v<typename A::value_type, typename B::value_type>, "Steps must have the same value_type");
+    static_assert(A::step_type <= B::step_type, "Steps should be sorted by priority before merging");
+
+    using ValueType = typename A::value_type;
+
+    if constexpr (A::step_type == FDStepType::Constant)
+    {
+        if constexpr (B::step_type == FDStepType::Constant)
+        {
+            // Constant × Constant → Constant(a × b)
+            return ConstantStep<ValueType>{ a.value * b.value };
+        }
+
+        if constexpr (B::step_type == FDStepType::Linear)
+        {
+            // Constant × Linear → Linear(constant × start, constant × step)
+            return LinearStep<ValueType>{
+                a.value * b.start, // new start
+                a.value * b.step // scaled step
+            };
+        }
+
+        if constexpr (B::step_type == FDStepType::Polynomial)
+        {
+            // Constant × Polynomial<N> → Polynomial<N>(scaled coefficients)
+            auto result = b; // Copy the polynomial
+            for (auto& coeff : result.coeffs)
+            {
+                coeff *= a.value;
+            }
+            return result;
+        }
+    }
+
+    if constexpr (A::step_type == FDStepType::Linear)
+    {
+        if constexpr (B::step_type == FDStepType::Linear)
+        {
+            // Linear × Linear → Polynomial<2> (degree 1 + 1 = 2)
+            // (a₁n + b₁) × (a₂n + b₂) = a₁a₂n² + (a₁b₂ + a₂b₁)n + b₁b₂
+            return PolynomialStep<ValueType, 2>{
+                a.start * b.start, // constant term (b₁ × b₂)
+                a.start * b.step + a.step * b.start, // linear term
+                a.step * b.step // quadratic term (a₁ × a₂)
+            };
+        }
+
+        if constexpr (B::step_type == FDStepType::Polynomial)
+        {
+            // Linear × Polynomial<N> → Polynomial<N+1>
+            // Convert linear to polynomial first, then multiply
+            PolynomialStep<ValueType, 1> a_poly{ a.start, a.step };
+            return multiply_polynomials(a_poly, b);
+        }
+    }
+
+    if constexpr (A::step_type == FDStepType::Polynomial)
+    {
+        if constexpr (B::step_type == FDStepType::Polynomial)
+        {
+            // Polynomial<M> × Polynomial<N> → Polynomial<M+N>
+            return multiply_polynomials(a, b);
+        }
+    }
+}
+
+template <typename A, typename B>
+constexpr auto add_fold(A a, B b)
+{
+    static_assert(std::is_same_v<typename A::value_type, typename B::value_type>, "Steps must have the same value_type");
+    static_assert(A::step_type <= B::step_type, "Steps should be sorted by priority before merging");
+
+    using ValueType = typename A::value_type;
+
+    if constexpr (A::step_type == FDStepType::Constant)
+    {
+        if constexpr (B::step_type == FDStepType::Constant)
+        {
+            // Constant + Constant → Constant(a + b)
+            return ConstantStep<ValueType>{ a.value + b.value };
+        }
+
+        if constexpr (B::step_type == FDStepType::Linear)
+        {
+            // Constant + Linear → Linear(constant + start, step)
+            return LinearStep<ValueType>{
+                a.value + b.start, // add constant to start
+                b.step // step unchanged
+            };
+        }
+
+        if constexpr (B::step_type == FDStepType::Polynomial)
+        {
+            // Constant + Polynomial<N> → Polynomial<N>(add to constant term)
+            auto result = b; // Copy the polynomial
+            result.coeffs[0] += a.value; // Add constant to constant term
+            return result;
+        }
+    }
+
+    if constexpr (A::step_type == FDStepType::Linear)
+    {
+        if constexpr (B::step_type == FDStepType::Linear)
+        {
+            // Linear + Linear → Linear(start₁ + start₂, step₁ + step₂)
+            return LinearStep<ValueType>{
+                a.start + b.start, // add starting values
+                a.step + b.step // add steps
+            };
+        }
+
+        if constexpr (B::step_type == FDStepType::Polynomial)
+        {
+            // Linear + Polynomial<N> → Polynomial<max(1,N)>
+            // Convert linear to polynomial first, then add
+            if constexpr (B::degree == 0)
+            {
+                // This shouldn't happen due to sorting, but handle it
+                PolynomialStep<ValueType, 1> result{ a.start, a.step };
+                result.coeffs[0] += b.coeffs[0];
+                return result;
+            }
+            else
+            {
+                PolynomialStep<ValueType, 1> a_poly{ a.start, a.step };
+                return add_polynomials(a_poly, b);
+            }
+        }
+    }
+
+    if constexpr (A::step_type == FDStepType::Polynomial)
+    {
+        if constexpr (B::step_type == FDStepType::Polynomial)
+        {
+            // Polynomial<M> + Polynomial<N> → Polynomial<max(M,N)>
+            return add_polynomials(a, b);
+        }
+    }
+}
+
+enum class AxisType
+{
+    Time,
+    Voices
+};
+
+template <AxisType Axis, typename... Coefficients>
+struct Polynomial
+{
+    using ValueT               = typename std::common_type<typename Coefficients::value_t...>::type;
+    static constexpr auto axis = Axis;
+
+    std::tuple<Coefficients...> coefficients;
+    static constexpr auto degree = sizeof...(Coefficients) - 1;
+
+    // Constructor
+    template <typename... Args>
+    constexpr Polynomial(Args&&... args) : coefficients{ std::forward<Args>(args)... }
+    {
+    }
+
+    template <typename... TupleArgs>
+    constexpr Polynomial(const std::tuple<TupleArgs...>& tuple_args) : Polynomial(std::apply([](auto&&... args) { return std::make_index_sequence<sizeof...(args)>{}; }, tuple_args), tuple_args)
+    {
+    }
+
+    // Evaluate polynomial at given index
+    template <typename TimeCursor, typename VoiceCursor>
+    constexpr ValueT operator()(TimeCursor time_i, VoiceCursor voice_i) const
+    {
+        if constexpr (Axis == AxisType::Time)
+        {
+            return evaluate_impl(time_i, std::index_sequence_for<Coefficients...>{});
+        }
+        else
+        {
+            return evaluate_impl(voice_i, std::index_sequence_for<Coefficients...>{});
+        }
+    }
+
+    template <typename... TupleArgs, size_t... Is>
+    constexpr Polynomial(std::index_sequence<Is...>, const std::tuple<TupleArgs...>& tuple_args) : coefficients{ std::get<Is>(tuple_args)... }
+    {
+    }
+
+    template <typename Index, size_t... Is>
+    constexpr ValueT evaluate_impl(Index index, std::index_sequence<Is...>) const
+    {
+        ValueT result      = ValueT{};
+        ValueT index_power = ValueT{ 1 };
+
+        ((result += std::get<Is>(coefficients) * index_power, index_power *= static_cast<ValueT>(index)), ...);
+
+        return result;
+    }
+
+    template <typename... OtherCoefficients>
+    friend constexpr bool operator==(const Polynomial& self, const Polynomial<Axis, OtherCoefficients...>& other)
+    {
+        if constexpr (sizeof...(Coefficients) != std::tuple_size_v<decltype(other.coefficients)>)
+        {
+            return false;
+        }
+
+        return std::apply([](auto... args) { return (args && ...); }, apply_elementwise([](auto a, auto b) { return a == b; }, self.coefficients, other.coefficients));
+    }
+};
+
+template <typename T>
+concept is_tuple = requires(T t) {
+    { std::tuple_size<T>::value } -> std::convertible_to<std::size_t>;
+};
+
+template <typename T>
+concept not_tuple = !is_tuple<T>;
+
+template <typename... Coefficients>
+struct TimePolynomial : Polynomial<AxisType::Time, Coefficients...>
+{
+    using base = Polynomial<AxisType::Time, Coefficients...>;
+    using base::base;
+};
+
+template <not_tuple... Args>
+TimePolynomial(Args...) -> TimePolynomial<Args...>;
+
+template <typename... Args>
+TimePolynomial(std::tuple<Args...>) -> TimePolynomial<Args...>;
+
+template <typename... Coefficients>
+struct VoicePolynomial : Polynomial<AxisType::Voices, Coefficients...>
+{
+    using base = Polynomial<AxisType::Voices, Coefficients...>;
+    using base::base;
+};
+
+template <not_tuple... Args>
+VoicePolynomial(Args...) -> VoicePolynomial<Args...>;
+
+template <typename... Args>
+VoicePolynomial(std::tuple<Args...>) -> VoicePolynomial<Args...>;
+
+template <typename ValueT>
+constexpr auto TimeIndex = TimePolynomial{ cv<ValueT{ 0 }>, cv<ValueT{ 1 }> };
+
+template <typename ValueT>
+constexpr auto VoiceIndex = TimePolynomial{ cv<ValueT{ 0 }>, cv<ValueT{ 1 }> };
+
+template <typename PolyA, typename PolyB>
+constexpr auto add(PolyA a, PolyB b)
+{
+    static_assert(PolyA::axis == PolyB::axis, "Polynomials must have the same axis type");
+
+    if constexpr (PolyA::axis == AxisType::Time)
+    {
+        return TimePolynomial{ add_tuples(a.coefficients, b.coefficients) };
+    }
+    else if constexpr (PolyA::axis == AxisType::Voices)
+    {
+        return VoicePolynomial{ add_tuples(a.coefficients, b.coefficients) };
+    }
+}
+
+template <typename PolyA, typename PolyB>
+constexpr auto sub(PolyA a, PolyB b)
+{
+    static_assert(PolyA::axis == PolyB::axis, "Polynomials must have the same axis type");
+
+    if constexpr (PolyA::axis == AxisType::Time)
+    {
+        return TimePolynomial{ sub_tuples(a.coefficients, b.coefficients) };
+    }
+
+    if constexpr (PolyA::axis == AxisType::Voices)
+    {
+        return VoicePolynomial{ sub_tuples(a.coefficients, b.coefficients) };
+    }
+}
+
+template <typename PolyA, typename PolyB>
+constexpr auto mul(PolyA a, PolyB b)
+{
+    static_assert(PolyA::axis == PolyB::axis, "Polynomials must have the same axis type");
+
+    if constexpr (PolyA::axis == AxisType::Time)
+    {
+        return TimePolynomial{ mul_tuples(a.coefficients, b.coefficients) };
+    }
+
+    if constexpr (PolyA::axis == AxisType::Voices)
+    {
+        return VoicePolynomial{ mul_tuples(a.coefficients, b.coefficients) };
+    }
+}
+
+inline void static_test_3()
+{
+    constexpr auto a = TimePolynomial{ cv<1.0>, cv<2.0>, cv<3.0> }; // 1 + 2*x + 3*x^2
+    constexpr auto b = TimePolynomial{ cv<4.0>, cv<5.0>, cv<6.0> }; // 4 + 5*x + 6*x^2
+    constexpr auto c = mul(a, b);
+
+    static_assert(c == TimePolynomial{ cv<4.0>, cv<13.0>, cv<28.0>, cv<27.0>, cv<18.0> }); // 4 + 13*x + 28*x^2 + 27*x^3 + 18*x^4
+
+    static_assert(c(0, 0) == 4.0); // c(0, 0) = 4
+    static_assert(c(1, 0) == 4 + 13 + 28 + 27 + 18); // c(1, 0) = 13
+    static_assert(c(2, 0) == 4 + 13 * 2 + 28 * 4 + 27 * 8 + 18 * 16); // c(2, 0) = 28
+
+    constexpr auto a1 = TimePolynomial{ cv<1.0>, cv<2.0>, cv<3.0> }; // 1 + 2*x + 3*x^2
+    constexpr auto b1 = TimePolynomial{ cv<4.0>, cv<5.0>, cv<6.0> }; // 4 + 5*x + 6*x^2
+    constexpr auto c1 = add(a1, b1);
+
+    static_assert(c1 == TimePolynomial{ cv<5.0>, cv<7.0>, cv<9.0> }); // 4 + 13*x + 28*x^2 + 27*x^3 + 18*x^4
+}
+
 template <typename Func, typename... Inputs>
 struct ExprView : decltype(maxSizeFromInputs(std::declval<Inputs>()...))
 {
@@ -1481,8 +959,8 @@ struct ExprView : decltype(maxSizeFromInputs(std::declval<Inputs>()...))
 
     constexpr auto subview(auto rowCount, auto colCount, size_t rowOffset = 0, size_t colOffset = 0) const
     {
-        auto ext = has_size{ rowCount, colCount };
-        auto off = has_offset{ rowOffset, colOffset };
+        auto ext = has_size::make(rowCount, colCount);
+        auto off = has_offset::make(rowOffset, colOffset);
         return Subview{ *this, ext, off };
     }
 };
@@ -1547,113 +1025,18 @@ constexpr auto offset(R r, C c)
 
 // Compatibility aliases removed to avoid conflicts - use cv<V> directly
 
-// New properties for input rectangle information
 namespace props
 {
-using input_rows       = tag_spec<size_t, struct input_row_tag>;
-using input_cols       = tag_spec<size_t, struct input_col_tag>;
-using input_row_offset = tag_spec<size_t, struct input_row_offset_tag>;
-using input_col_offset = tag_spec<size_t, struct input_col_offset_tag>;
-
-constexpr auto input_rows_v       = input_rows{};
-constexpr auto input_cols_v       = input_cols{};
-constexpr auto input_row_offset_v = input_row_offset{};
-constexpr auto input_col_offset_v = input_col_offset{};
+constexpr auto input_rect = tag_spec{ type_code_v<properties<property<props::size>, property<props::offset>>>, options{ tag_v<struct input_rect_tag> } };
 } // namespace props
-
-template <auto Cv>
-struct has_input_rows : tagged_value<props::input_rows, Cv>
-{
-    using base = tagged_value<props::input_rows, Cv>;
-    using base::base;
-    constexpr auto const input_rows() const { return base::get(); }
-};
-
-template <typename Input>
-has_input_rows(Input) -> has_input_rows<unwrap_const_value<Input>()>;
-
-template <auto Cv>
-struct has_input_cols : tagged_value<props::input_cols, Cv>
-{
-    using base = tagged_value<props::input_cols, Cv>;
-    using base::base;
-    constexpr auto const input_cols() const { return base::get(); }
-};
-
-template <typename Input>
-has_input_cols(Input) -> has_input_cols<unwrap_const_value<Input>()>;
-
-template <auto Cv>
-struct has_input_row_offset : tagged_value<props::input_row_offset, Cv>
-{
-    using base = tagged_value<props::input_row_offset, Cv>;
-    using base::base;
-    constexpr auto const input_row_offset() const { return base::get(); }
-};
-
-template <typename Input>
-has_input_row_offset(Input) -> has_input_row_offset<unwrap_const_value<Input>()>;
-
-template <auto Cv>
-struct has_input_col_offset : tagged_value<props::input_col_offset, Cv>
-{
-    using base = tagged_value<props::input_col_offset, Cv>;
-    using base::base;
-    constexpr auto const input_col_offset() const { return base::get(); }
-};
-
-template <typename Input>
-has_input_col_offset(Input) -> has_input_col_offset<unwrap_const_value<Input>()>;
-
-template <auto... Cvs>
-struct has_input_size : properties<has_input_rows, has_input_cols>::base<Cvs...>
-{
-    using base = properties<has_input_rows, has_input_cols>::base<Cvs...>;
-    using base::base;
-};
-
-template <typename... Inputs>
-has_input_size(Inputs...) -> has_input_size<unwrap_const_value<Inputs>()...>;
-
-template <auto... Ns>
-has_input_size(const has_input_size<Ns...>&) -> has_input_size<Ns...>;
-
-template <auto... Ns>
-has_input_size(has_input_size<Ns...>&&) -> has_input_size<Ns...>;
-
-template <auto... Cvs>
-struct has_input_offset : properties<has_input_row_offset, has_input_col_offset>::base<Cvs...>
-{
-    using base = properties<has_input_row_offset, has_input_col_offset>::base<Cvs...>;
-    using base::base;
-};
-
-template <auto... Ns>
-has_input_offset(const has_input_offset<Ns...>&) -> has_input_offset<Ns...>;
-
-template <auto... Ns>
-has_input_offset(has_input_offset<Ns...>&&) -> has_input_offset<Ns...>;
-
-template <typename... Inputs>
-has_input_offset(Inputs...) -> has_input_offset<unwrap_const_value<Inputs>()...>;
-
-template <auto... Cvs>
-struct has_input_rect : properties<has_input_size, has_input_offset>::base<Cvs...>
-{
-    using base = properties<has_input_size, has_input_offset>::base<Cvs...>;
-    using base::base;
-};
-
-template <typename... Inputs>
-has_input_rect(Inputs...) -> has_input_rect<unwrap_const_value<Inputs>()...>;
 
 // --- ResampledView: Bi-linear interpolation for resampling 2D data ---
 
 template <MxNView InputView, auto... Cvs>
-struct ResampledView : properties<has_size, has_input_rect, has_fill_range>::base<Cvs...>
+struct ResampledView : properties<property<props::size>, property<props::input_rect>, property<props::fill_range>>::base<Cvs...>
 {
     using value_type = typename InputView::value_type;
-    using base       = properties<has_size, has_input_rect, has_fill_range>::base<Cvs...>;
+    using base       = properties<property<props::size>, property<props::input_rect>, property<props::fill_range>>::base<Cvs...>;
 
     InputView input;
 
@@ -1664,11 +1047,11 @@ struct ResampledView : properties<has_size, has_input_rect, has_fill_range>::bas
     {
         const auto i         = valueOf(inI);
         const auto j         = valueOf(inJ);
-        const auto inRowSpan = this->input_rows() - 1;
-        const auto inColSpan = this->input_cols() - 1;
-        const auto inset     = this->fill_range() ? 1 : 0;
-        const float u        = (this->rows() <= 1) ? 0.f : static_cast<float>(i) / (this->rows() - inset);
-        const float v        = (this->cols() <= 1) ? 0.f : static_cast<float>(j) / (this->cols() - inset);
+        const auto inRowSpan = (*this)[props::input_rect, props::size, props::rows] - 1;
+        const auto inColSpan = (*this)[props::input_rect, props::size, props::cols] - 1;
+        const auto inset     = (*this)[props::fill_range] ? 1 : 0;
+        const float u        = ((*this)[props::size, props::rows] <= 1) ? 0.f : static_cast<float>(i) / ((*this)[props::size, props::rows] - inset);
+        const float v        = ((*this)[props::size, props::cols] <= 1) ? 0.f : static_cast<float>(j) / ((*this)[props::size, props::cols] - inset);
         const float fi       = u * inRowSpan;
         const float fj       = v * inColSpan;
         auto ii              = std::min(static_cast<size_t>(fi), inRowSpan);
@@ -1677,17 +1060,16 @@ struct ResampledView : properties<has_size, has_input_rect, has_fill_range>::bas
         auto jj1             = std::min(jj + 1, inColSpan);
         float ti             = fi - static_cast<float>(ii);
         float tj             = fj - static_cast<float>(jj);
-        value_type v00       = input(ii + this->input_row_offset(), jj + this->input_col_offset());
-        value_type v01       = input(ii + this->input_row_offset(), jj1 + this->input_col_offset());
-        value_type v10       = input(ii1 + this->input_row_offset(), jj + this->input_col_offset());
-        value_type v11       = input(ii1 + this->input_row_offset(), jj1 + this->input_col_offset());
+        value_type v00       = input(ii + (*this)[props::input_rect, props::offset, props::rows], jj + (*this)[props::input_rect, props::offset, props::cols]);
+        value_type v01       = input(ii + (*this)[props::input_rect, props::offset, props::rows], jj1 + (*this)[props::input_rect, props::offset, props::cols]);
+        value_type v10       = input(ii1 + (*this)[props::input_rect, props::offset, props::rows], jj + (*this)[props::input_rect, props::offset, props::cols]);
+        value_type v11       = input(ii1 + (*this)[props::input_rect, props::offset, props::rows], jj1 + (*this)[props::input_rect, props::offset, props::cols]);
         value_type vi0       = (1 - tj) * v00 + tj * v01;
         value_type vi1       = (1 - tj) * v10 + tj * v11;
 
         return (1 - ti) * vi0 + ti * vi1;
     }
 
-    // SIMD row access (vectorized i, scalar j)
     template <IsIntegerLike I, IsRange R>
     auto operator()(I row, R col) const
     {
@@ -1736,8 +1118,8 @@ struct ResampledView : properties<has_size, has_input_rect, has_fill_range>::bas
     template <typename R, typename C>
     constexpr auto subview(R rowCount, C colCount, size_t rowOffset = 0, size_t colOffset = 0) const
     {
-        auto ext = has_size{ rowCount, colCount };
-        auto off = has_offset{ rowOffset, colOffset };
+        auto ext = has_size::make(rowCount, colCount);
+        auto off = has_offset::make(rowOffset, colOffset);
         return Subview{ *this, ext, off };
     }
 };
