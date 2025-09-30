@@ -164,9 +164,7 @@ inline void static_test_2()
     static_assert(4.0 == std::get<0>(d));
     using T = decltype(cv<3.0> * cv<1.0>);
 
-    constexpr auto t = T{};
-    print_type<T>();
-
+    constexpr auto t  = T{};
     constexpr auto a1 = std::make_tuple(cv<1.0>, cv<2.0>);
     constexpr auto b1 = std::make_tuple(cv<3.0>, cv<4.0>);
     auto result       = multiply_coefficients_pure(a1, b1);

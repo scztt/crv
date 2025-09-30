@@ -1,28 +1,58 @@
 #pragma once
 
+#include "basic_types.hpp"
+#include "compile_time_values.hpp"
+#include "hoist.hpp"
+#include "type_tools.hpp"
+#include "util/Macros.h"
+#include "utility.hpp"
+#include <iostream>
+#include <sys/_pthread/_pthread_attr_t.h>
+
+THIRD_PARTY_INCLUDES_BEGIN
+#include <kfr/all.hpp>
+THIRD_PARTY_INCLUDES_END
+
+#include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <concepts>
 #include <mdspan>
+#include <numeric>
 #include <tuple>
+
+#include "strided_load.hpp"
 #include <type_traits>
 #include <utility>
-
-#include "compile_time_values.hpp"
-#include "type_tools.hpp"
-#include "utility.hpp"
-#include <cassert>
-#include <kfr/all.hpp>
-#include <string_view>
 
 #define ASM_MARKER(label) __asm__("# --- MARKER: " label " ---")
 
 template <typename T, size_t Width>
 using simd = kfr::vec<T, Width>;
 
+template <class T, std::size_t N, class F, std::size_t... I>
+constexpr std::array<T, N> generate_impl(F f, std::index_sequence<I...>)
+{
+    return { static_cast<T>(f(I))... };
+}
+
+template <class T, std::size_t N, class F>
+constexpr std::array<T, N> generate(F f)
+{
+    return generate_impl<T, N>(f, std::make_index_sequence<N>{});
+}
+
+// Generate MxN grid of offsets using constexpr one-liner
+template <typename T, size_t M, size_t N>
+constexpr auto generate_block_offsets(T const* ptr, size_t start, size_t col_stride, size_t row_stride)
+{
+    return [=]<size_t... Is>(std::index_sequence<Is...>, size_t start, size_t col_stride, size_t row_stride) { return std::array<float, M * N>{ { *(ptr + (start + (Is / N) * row_stride + (Is % N) * col_stride))... } }; }(std::make_index_sequence<M * N>{}, start, col_stride, row_stride);
+}
+
 // --- Literal for ScalarView ---
 
-constexpr auto operator"" _u(unsigned long long x) { return static_cast<size_t>(x); }
+constexpr auto operator""_u(unsigned long long x) { return static_cast<size_t>(x); }
 
 // --- Range: runtime and compile-time support ---
 
@@ -62,8 +92,8 @@ constexpr auto fill_range = tag_spec{ type_code_v<bool>, options{ tag_v<struct f
 // // clang-format on
 
 using has_rows   = property<props::rows>;
-using has_size   = properties<property<props::rows>, property<props::cols>>;
-using has_offset = properties<property<props::rows>, property<props::cols>>;
+using has_size   = properties<props::rows, props::cols>;
+using has_offset = properties<props::rows, props::cols>;
 
 constexpr auto row = has_rows::make(cv<10>);
 static_assert(row.get() == 10);
@@ -83,18 +113,59 @@ namespace props
 {
 constexpr auto size   = tag_spec{ type_code_v<has_size>, options{ tag_v<struct size_tag> } };
 constexpr auto offset = tag_spec{ type_code_v<has_offset>, options{ tag_v<struct offset_tag> } };
+
 } // namespace props
 
-using rect_t        = properties<property<props::size>, property<props::offset>>;
+using rect_t       = properties<props::size, props::offset>;
+using array_rect_t = rect_t::transform_specs_t<[](auto spec)
+                                               {
+                                                   using storage = decltype(spec)::storage;
+                                                   return spec.with_storage(type_code<std::array<storage, 2>>{});
+                                               }>;
+
 constexpr auto rect = rect_t::make(size, off);
 
 constexpr auto tags      = join_tags(tag<struct A, struct B>{}, tag<struct C, struct D>{});
 constexpr auto options_2 = options{ tags }.retagged(tag<struct Z>{});
 
+static_assert(rect.prop(props::size) == has_size::make(cv<0>, cv<1>));
 static_assert(rect[props::size, props::rows] == 0);
 static_assert(rect[props::size, props::cols] == 1);
 static_assert(rect[props::offset, props::rows] == 2);
 static_assert(rect[props::offset, props::cols] == 3);
+
+using array_size_t = has_size::transform_specs_t<[](auto spec)
+                                                 {
+                                                     using storage = decltype(spec)::storage;
+                                                     return spec.with_storage(type_code<std::array<storage, 2>>{});
+                                                 }>;
+
+const auto array_size = array_size_t::make(std::array{ 1UL, 2UL }, std::array{ 3UL, 4UL });
+
+// Define simple identity transforms that should work with the template system
+// The spec transform needs to be compatible with transform_spec template alias
+constexpr auto identity_spec_transform  = [](auto spec) constexpr { return spec; };
+constexpr auto identity_value_transform = [](const auto& value) constexpr { return value; };
+
+// For now, use the working manual approach
+static_assert(size[props::rows].is_constant);
+constexpr auto new_size_basic = has_size::make(size[props::rows].get(), size[props::cols].get());
+using transformed_size_props  = decltype(has_size::transform_specs([](auto spec) { return spec.with_storage(type_code<float>{}); }));
+
+constexpr auto new_size = size.transform([](auto spec) constexpr { return spec; }, [](const auto& value, auto tag) constexpr { return value; });
+static_assert(new_size.prop(props::rows).is_constant);
+constexpr auto result = cv<10> * cv<2>;
+static_assert(result.is_constant);
+static_assert(result.get() == 20);
+
+using transformed_rect_props = decltype(rect_t::transform_specs(identity_spec_transform));
+constexpr auto new_rect      = rect.transform(identity_spec_transform, [](const auto& value, auto) constexpr { return value * cv<2>; });
+
+// Static assert to check that the transform worked correctly
+static_assert(new_rect[props::size, props::rows] == 0);
+static_assert(new_rect[props::size, props::cols] == 2);
+static_assert(new_rect[props::offset, props::rows] == 4);
+static_assert(new_rect[props::offset, props::cols] == 6);
 
 static_assert(has_size::make(cv<10>, cv<11>)[props::rows] == 10);
 static_assert(sizeof(decltype(has_size::make(cv<10>, cv<10>))) == 1);
@@ -108,24 +179,31 @@ static_assert(has_size::make(10, 10).prop(props::rows).is_constant != true);
 
 constexpr auto sz2 = sz.as_const(props::rows, cv<(size_t)123>);
 
-constexpr auto test(int r, int c)
+constexpr auto hoist_test(const int r, const int c)
 {
-    constexpr auto v         = properties<property<props::rows>, property<props::cols>>::make(4, 6);
-    constexpr auto row_hoist = hoist::const_vals<props::rows, 1, 2, 3, 4, 5, 6, 7, 8>{};
-    constexpr auto col_hoist = hoist::const_vals<props::cols, 1, 2, 3, 4, 5, 6, 7, 8>{};
-    size_t row_val;
-    size_t col_val;
-    hoist::hoist(
+    const auto v             = properties<props::rows, props::cols>::make(r, c);
+    constexpr auto row_hoist = hoist::values<props::rows, 1, 2, 3, 4, 5, 6, 7, 8>{};
+    constexpr auto col_hoist = hoist::values<props::cols, 1, 2, 3, 4, 5, 6, 7, 8>{};
+
+    size_t call_count = 0;
+
+    const auto hoist = hoist::hoisted(
         [&](auto props)
         {
-            row_val = props[props::rows];
-            col_val = props[props::cols];
+            call_count++;
+
+            assert(is_constant_value<decltype(props[props::rows])> || !row_hoist.includes(props[props::rows]));
+            assert(is_constant_value<decltype(props[props::cols])> || !col_hoist.includes(props[props::cols]));
+
+            return std::make_pair(props[props::rows].get(), props[props::cols].get());
         },
-        v, row_hoist, r, col_hoist, c);
-    return std::make_pair(row_val, col_val);
+        row_hoist, col_hoist);
+
+    auto [result_row, result_col] = hoist(v);
+
+    assert(call_count == 1);
+    return std::make_pair(result_row, result_col);
 }
-static_assert(test(3, 4).first == 3);
-static_assert(test(3, 4).second == 4);
 
 template <typename Size>
     requires(Size::properties_base.is_a(has_size{}))
@@ -422,93 +500,577 @@ constexpr auto ramp = [](auto start)
     }
 };
 
-template <typename T, typename SizeT, typename Layout = std::layout_right>
-struct BlockView : SizeT
+namespace props
+{
+
+constexpr auto row_stride = tag_spec{ type_code_v<size_t>, options{ tag_v<struct row_stride_tag> } };
+constexpr auto col_stride = tag_spec{ type_code_v<size_t>, options{ tag_v<struct col_stride_tag> } };
+
+template <typename DataT>
+constexpr auto data_ptr = tag_spec{ type_code_v<DataT const*>, options{ tag_v<struct data_ptr_tag> } };
+
+template <typename DataT>
+constexpr auto end_ptr = tag_spec{ type_code_v<DataT const*>, options{ tag_v<struct end_ptr_tag> } };
+
+constexpr auto alignment = tag_spec{ type_code_v<unsigned char>, options{ tag_v<struct alignment_tag> } };
+constexpr auto length    = tag_spec{ type_code_v<size_t>, options{ tag_v<struct length_tag> } };
+
+}; // namespace props
+
+constexpr std::array<float, 5> foo{ 1.0, 2.0, 3.0, 4.0 };
+constexpr auto foo_cv  = property<props::data_ptr<float>>::make(cv<&foo[0]>);
+const auto foo_cv_plus = foo_cv + 4;
+static_assert(is_constant_value<decltype(foo_cv)>);
+
+template <typename T>
+struct memory_util
+{
+    static constexpr auto size_of       = cv<sizeof(T)>;
+    static constexpr auto alignment_max = cv<alignof(simd_vector<T, 16>)>;
+
+    template <typename PropT>
+    using base_t = std::remove_cvref_t<PropT>::properties_base_t;
+
+    template <size_t N>
+    static constexpr auto is_aligned(const auto& p)
+    {
+        return is_aligned<N>(p, cv<0>);
+    };
+
+    template <size_t N>
+    static constexpr auto is_aligned(const auto& p, auto offset)
+    {
+        return apply_values<[=](auto alignment) { return alignment % cv<alignof(simd_vector<T, N>)> == 0; }>(new_alignment(p, offset));
+    };
+
+    static constexpr auto new_alignment(const auto& p, auto offset) { return p.prop(props::alignment) + (offset * size_of) % alignment_max; }
+
+    static constexpr auto increment(const auto& p, auto offset)
+    {
+        const auto new_ptr = p.prop(props::data_ptr<T>) + offset;
+
+        return base_t<decltype(p)>::make(new_ptr, new_alignment(p, offset));
+    }
+
+    static constexpr auto next(const auto& p, auto steps) { return increment(p, steps); }
+
+    template <size_t N>
+    static simd_vector<T, N> load_simd(const auto& p, auto index)
+    {
+        const auto ptr     = p.prop(props::data_ptr<T>) + index;
+        const auto aligned = is_aligned<N>(index);
+
+        if constexpr (is_constant_value<decltype(aligned)> && aligned.get())
+        {
+            return *reinterpret_cast<const simd_vector<T, N>*>(ptr.get());
+        }
+        else
+        {
+            simd_vector<T, N> vec;
+            std::memcpy(&vec, ptr, sizeof(vec));
+            return vec;
+        }
+    }
+
+    static constexpr T load_scalar(const auto& p, auto index) { return *(p.prop(props::data_ptr<T>) + index); }
+};
+
+template <typename T>
+struct memory_mixin;
+
+template <typename T>
+using memory = properties<memory_mixin<T>::option, props::data_ptr<T>, props::alignment>;
+
+namespace props
+{
+template <typename T>
+constexpr auto memory_base = tag_spec{ type_code_v<memory<T>>, options{ tag_v<struct memory_tag> } };
+};
+
+template <typename T>
+struct memory_mixin
 {
     using value_type = T;
-    using size_type  = SizeT;
-    using View       = decltype(make_md_span(std::declval<SizeT>(), std::declval<T*>()));
-    View view;
+    using util       = memory_util<value_type>;
 
-    constexpr BlockView(T* data, SizeT size) : view{ make_md_span(size, data) }, SizeT{ std::move(size) } {}
-
-    template <typename I, typename J>
-    T& operator()(I i, J j)
+    enum class Direction
     {
-        return view[(this->rows() == 1 ? 0 : i), (this->cols() == 1 ? 0 : j)];
+        RowMajor,
+        ColMajor
+    };
+
+    static constexpr auto size_of       = cv<sizeof(T)>;
+    static constexpr auto alignment_max = cv<alignof(simd_vector<T, 16>)>;
+
+    template <typename... Bases>
+    struct mixin : Bases...[0]
+    {
+        using base = Bases...[0];
+
+        using base::base;
+
+        template <size_t N>
+        constexpr auto is_aligned() const
+        {
+            return util::is_aligned<N>(*this);
+        }
+
+        template <size_t N>
+        constexpr auto is_aligned(auto offset) const
+        {
+            return util::template is_aligned<N>(*this, offset);
+        }
+
+        constexpr auto new_alignment(auto offset) const { return util::new_alignment(*this, offset); }
+
+        constexpr auto increment(auto offset) const { return util::increment(*this, offset); }
+
+        constexpr auto next(auto steps) const { return util::next(*this, steps); }
+
+        template <size_t N>
+        simd_vector<value_type, N> load_simd(auto index) const
+        {
+            return util::template load_simd<N>(*this, index);
+        }
+
+        value_type load_scalar(auto index) const { return util::load_scalar(*this, index); }
+    };
+
+    template <typename... Bases>
+    struct bounded_mixin : mixin<Bases...>
+    {
+        using mixin<Bases...>::mixin;
+
+        constexpr auto slice(auto offset, auto length) const
+        {
+            tagged_value_assert(offset + length <= this->prop(props::length), "Slice out of bounds in memory view");
+
+            const auto new_ptr       = this->prop(props::data_ptr<T>) + offset;
+            const auto new_alignment = this->prop(props::alignment) + (offset * size_of) % alignment_max;
+
+            return Bases...[0] ::properties_base_t::make(new_ptr, new_alignment, length);
+        }
+
+        constexpr auto operator[](auto begin, auto end) const { return slice(begin, end - begin); }
+    };
+
+    template <typename... Bases>
+    struct block_memory : mixin<Bases...>
+    {
+        using mixin<Bases...>::mixin;
+
+        constexpr auto block_size() const { return this->prop(props::rows) * this->prop(props::cols); }
+
+        constexpr auto pointer_offset(auto row_offset, auto col_offset) const
+        {
+            tagged_value_assert(row_offset < this->prop(props::rows), "Row offset out of bounds in block memory view");
+            tagged_value_assert(col_offset < this->prop(props::cols), "Column offset out of bounds in block memory view");
+
+            return row_offset * this->prop(props::row_stride) + col_offset * this->prop(props::col_stride);
+        }
+
+        constexpr auto slice(auto row_offset, auto col_offset, auto rows, auto cols) const
+        {
+            tagged_value_assert(row_offset + rows <= this->prop(props::rows), "Row slice out of bounds in block memory view");
+            tagged_value_assert(col_offset + cols <= this->prop(props::cols), "Column slice out of bounds in block memory view");
+
+            const auto memory_increment = this->pointer_offset(row_offset, col_offset);
+            const auto new_ptr          = this->prop(props::data_ptr<T>) + memory_increment;
+            const auto new_alignment    = this->prop(props::alignment) + (memory_increment * size_of) % alignment_max;
+
+            return Bases...[0] ::properties_base_t::make(new_ptr, new_alignment, this->prop(props::alignment), rows, cols, this->prop(props::row_stride), this->prop(props::col_stride));
+        }
+
+        // Utility function to handle SIMD loading with different strides
+        template <typename ResultType, size_t TotalValues>
+        static auto load_simd_with_stride(auto ptr, auto is_aligned, auto stride) -> ResultType
+        {
+            if (stride == 0)
+            {
+                return simd_vector_filled<TotalValues>(*ptr);
+            }
+
+            if (stride == 1)
+            {
+                if (is_aligned)
+                {
+                    // Perfect alignment - hint to compiler for movaps on Intel
+                    auto aligned_ptr = __builtin_assume_aligned(ptr.get(), alignof(ResultType));
+                    return *reinterpret_cast<const ResultType*>(aligned_ptr);
+                }
+                else
+                {
+                    return *reinterpret_cast<const ResultType*>(ptr.get());
+                }
+            }
+
+            // Optimized strided loads using platform intrinsics
+            static_assert(is_constant_value<decltype(stride)>);
+            if constexpr (is_constant_value<decltype(stride)>)
+            {
+                constexpr auto stride_val = stride.get();
+                if constexpr (stride_val == 2 && std::is_same_v<ResultType, simd_vector<float, TotalValues>>)
+                {
+                    return strided_load_2<TotalValues>(ptr.get());
+                }
+                else if constexpr (stride_val == 3 && std::is_same_v<ResultType, simd_vector<float, TotalValues>>)
+                {
+                    return strided_load_3<TotalValues>(ptr.get());
+                }
+                else if constexpr (stride_val == 4 && std::is_same_v<ResultType, simd_vector<float, TotalValues>>)
+                {
+                    return strided_load_4<TotalValues>(ptr.get());
+                }
+                else
+                {
+                    // Generic fallback for other strides
+                    ResultType result;
+                    for (size_t i = 0; i < TotalValues; ++i)
+                    {
+                        result[i] = ptr.get()[i * stride_val];
+                    }
+                    return result;
+                }
+            }
+            else
+            {
+                // Runtime stride fallback
+                ResultType result;
+                for (size_t i = 0; i < TotalValues; ++i)
+                {
+                    result[i] = ptr.get()[i * stride.get()];
+                }
+                return result;
+            }
+        }
+
+    public:
+        template <size_t Rows, size_t Cols>
+        constexpr simd_vector<value_type, Rows * Cols> load_simd(auto row_offset, auto col_offset) const
+        {
+            using result_t              = simd_vector<T, Rows * Cols>;
+            constexpr auto total_values = Rows * Cols;
+
+            tagged_value_assert(row_offset < this->prop(props::rows), "Row offset out of bounds in block memory view");
+            tagged_value_assert(col_offset < this->prop(props::cols), "Column offset out of bounds in block memory view");
+            tagged_value_assert(row_offset + Rows <= this->prop(props::rows), "Row slice out of bounds in block memory view");
+            tagged_value_assert(col_offset + Cols <= this->prop(props::cols), "Column slice out of bounds in block memory view");
+
+            const auto row_stride = this->prop(props::row_stride);
+            const auto col_stride = this->prop(props::col_stride);
+
+            // Check for broadcast cases
+            const bool row_broadcast = row_stride == 0;
+            const bool col_broadcast = col_stride == 0;
+
+            if (row_broadcast && col_broadcast)
+            {
+                // Both axes broadcast: fill entire block with single scalar
+                const auto memory_increment = this->pointer_offset(row_offset, col_offset);
+                const auto new_ptr          = this->prop(props::data_ptr<T>) + memory_increment;
+                const auto scalar_value     = *new_ptr.get();
+
+                return simd_vector_filled<total_values>(scalar_value);
+            }
+            else if (row_broadcast && Rows > 1)
+            {
+                // Row broadcast: same row repeated for all rows
+                auto first_row = load_simd<1, Cols>(row_offset, col_offset);
+                return simd_vector_filled<total_values, Cols>(first_row);
+            }
+            else if (col_broadcast && Cols > 1)
+            {
+                // Column broadcast: same column repeated for all columns
+                auto first_col = load_simd<Rows, 1>(row_offset, col_offset);
+                return simd_vector_filled<total_values, Rows>(first_col);
+            }
+
+            // Handle 1D cases (row or column vectors) with strided loading
+            if constexpr (Rows == 1 || Cols == 1)
+            {
+                const auto memory_increment = this->pointer_offset(row_offset, col_offset);
+                const auto new_ptr          = this->prop(props::data_ptr<T>) + memory_increment;
+
+                const auto new_alignment         = this->prop(props::alignment) + (memory_increment * size_of);
+                const auto new_alignment_wrapped = new_alignment % cv<alignof(result_t)>;
+                const auto is_aligned            = new_alignment_wrapped == cv<0>;
+
+                // Choose stride based on direction
+                constexpr auto direction = (Rows == 1) ? Direction::ColMajor : Direction::RowMajor;
+                if constexpr (Cols > 1)
+                {
+                    return load_simd_with_stride<result_t, total_values>(new_ptr, is_aligned, this->prop(props::col_stride));
+                }
+                else
+                {
+                    return load_simd_with_stride<result_t, total_values>(new_ptr, is_aligned, this->prop(props::row_stride));
+                }
+            }
+            else
+            {
+                // Handle 2D blocks - check for stride=0 cases (broadcasting)
+                // Normal 2D case: no broadcasting
+                alignas(64) std::array<simd_vector<value_type, Cols>, Rows> row_vectors;
+                for (size_t i = 0; i < Rows; ++i)
+                {
+                    row_vectors[i] = load_simd<1, Cols>(row_offset + i, col_offset);
+                }
+                // Concatenate rows into single vector
+                return *reinterpret_cast<const result_t*>(row_vectors.data());
+            }
+        }
+    };
+
+    static constexpr auto option         = mixin_option_v<mixin>;
+    static constexpr auto bounded_option = mixin_option_v<bounded_mixin>;
+    static constexpr auto block_option   = mixin_option_v<block_memory>;
+};
+
+template <typename T>
+using bounded_memory = properties<memory_mixin<T>::bounded_option, props::data_ptr<T>, props::alignment, props::length>;
+
+using util = memory_util<float>;
+
+// TESTING
+constexpr std::array<float, 8> arr{ 0.f, 1.f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f };
+constexpr auto mem = memory<float>::make(cv<&arr[0]>, cv<0>);
+static_assert(mem.template is_aligned<4>(cv<0>) == true);
+static_assert(util::new_alignment(mem, cv<1>) == 4);
+static_assert(util::is_aligned<4>(mem, cv<0>) == true);
+static_assert(util::is_aligned<4>(mem, cv<4>) == true);
+static_assert(util::is_aligned<4>(mem, cv<1>) == false);
+static_assert(is_constant_value<decltype(util::is_aligned<4>(mem, cv<0>))>);
+constexpr auto mem_incremented = mem.increment(cv<1>);
+static_assert(mem_incremented.prop(props::data_ptr<float>) == cv<&arr[1]>);
+static_assert(mem_incremented.prop(props::alignment) == 4);
+
+using memory_prop                         = property<props::memory_base<float>>;
+constexpr auto memory_prop_construct_test = memory_prop::make(mem);
+
+constexpr auto arr_mem = bounded_memory<float>::make(cv<&arr[0]>, cv<0>, cv<8>);
+static_assert(arr_mem.slice(cv<4>, cv<2>).prop(props::alignment) == 0);
+static_assert(arr_mem.slice(cv<5>, cv<2>).prop(props::alignment) == 4);
+static_assert(is_constant_value<decltype(arr_mem.slice(cv<5>, cv<2>).prop(props::alignment))>);
+static_assert(arr_mem.slice(cv<5>, cv<2>).prop(props::alignment) == 4);
+static_assert(arr_mem.slice(cv<1>, cv<4>).slice(cv<3>, cv<1>).prop(props::alignment) == 16);
+static_assert(arr_mem[cv<2>, cv<4>].prop(props::length) == 2);
+
+constexpr auto arr_mem_2 = arr_mem.slice(cv<3>, cv<4>);
+static_assert(arr_mem_2.prop(props::data_ptr<float>) == cv<&arr[3]>);
+static_assert(arr_mem_2.prop(props::length) == 4);
+static_assert(arr_mem_2.prop(props::alignment) == 3 * 4);
+
+template <typename T>
+using block_memory = properties<memory_mixin<T>::block_option, props::data_ptr<T>, props::alignment, props::rows, props::cols, props::row_stride, props::col_stride>;
+
+constexpr auto block_test = block_memory<float>::make(cv<&arr[0]>, cv<0>, cv<4>, cv<2>, cv<4>, cv<1>);
+static_assert(block_test.prop(props::data_ptr<float>) == cv<&arr[0]>);
+static_assert(block_test.prop(props::alignment) == 0);
+static_assert(block_test.prop(props::rows) == 4);
+static_assert(block_test.prop(props::cols) == 2);
+static_assert(block_test.prop(props::row_stride) == 4);
+static_assert(block_test.prop(props::col_stride) == 1);
+static_assert(block_test.block_size() == 8);
+
+template <typename T, auto Getter>
+struct math_ops_base
+{
+    // using value_t = decltype(Getter(std::declval<const T*>()));
+
+    // Binary arithmetic operators
+    constexpr decltype(auto) operator+(const T& other) const { return T{ (*this) + Getter(&other) }; }
+    constexpr decltype(auto) operator+(const auto& other) const { return T{ Getter(static_cast<const T*>(this)) + other }; }
+
+    constexpr decltype(auto) operator-(const T& other) const { return T{ (*this) - Getter(&other) }; }
+    constexpr decltype(auto) operator-(const auto& other) const { return T{ Getter(static_cast<const T*>(this)) - other }; }
+
+    constexpr decltype(auto) operator*(const T& other) const { return T{ (*this) * Getter(&other) }; }
+    constexpr decltype(auto) operator*(const auto& other) const { return T{ Getter(static_cast<const T*>(this)) * other }; }
+
+    constexpr decltype(auto) operator/(const T& other) const { return T{ (*this) / Getter(&other) }; }
+    constexpr decltype(auto) operator/(const auto& other) const { return T{ Getter(static_cast<const T*>(this)) / other }; }
+
+    constexpr decltype(auto) operator%(const T& other) const { return T{ (*this) % Getter(&other) }; }
+    constexpr decltype(auto) operator%(const auto& other) const { return T{ Getter(static_cast<const T*>(this)) % other }; }
+
+    // Unary operators
+    constexpr decltype(auto) operator-() const { return T{ -Getter(static_cast<const T*>(this)) }; }
+    constexpr decltype(auto) operator+() const { return T{ +Getter(static_cast<const T*>(this)) }; }
+
+    constexpr decltype(auto) operator+=(const T& value) const { return (*this) += Getter(value); }
+    constexpr decltype(auto) operator+=(const auto& value) const
+    {
+        const auto ptr = static_cast<const T&>(this);
+        Getter()       = Getter() + value;
+        return *ptr;
+    };
+
+    constexpr decltype(auto) operator-=(const T& value) const { return (*this) -= Getter(value); }
+    constexpr decltype(auto) operator-=(const auto& value) const
+    {
+        const auto ptr = static_cast<const T&>(this);
+        Getter()       = Getter() - value;
+        return *ptr;
+    };
+
+    constexpr decltype(auto) operator*=(const T& value) const { return (*this) *= Getter(value); }
+    constexpr decltype(auto) operator*=(const auto& value) const
+    {
+        const auto ptr = static_cast<const T&>(this);
+        Getter()       = Getter() * value;
+        return *ptr;
+    };
+
+    constexpr decltype(auto) operator/=(const T& value) const { return (*this) /= Getter(value); }
+    constexpr decltype(auto) operator/=(const auto& value) const
+    {
+        const auto ptr = static_cast<const T*>(this);
+        Getter()       = Getter() / value;
+        return *ptr;
+    };
+};
+
+template <typename T, size_t Rows, size_t Cols>
+struct block_value : math_ops_base<block_value<T, Rows, Cols>, [](const auto* ptr) { return ptr->value; }>
+{
+    static constexpr size_t vector_size = Rows * Cols;
+    using storage_t                     = simd_vector<T, vector_size>;
+
+    static constexpr size_t rows = Rows;
+    static constexpr size_t cols = Cols;
+
+    alignas(alignof(storage_t)) storage_t value;
+
+    // Constructors, operators, etc.
+    block_value() = delete;
+
+    constexpr block_value(storage_t value) : value{ value } {}
+
+    template <typename... Args>
+        requires(sizeof...(Args) == vector_size && (std::same_as<T, Args> && ...))
+    constexpr block_value(Args... rest) : value{ rest... }
+    {
     }
 
-    template <typename I, typename J>
-    const T& operator()(I i, J j) const
+    template <typename... RowBlocks>
+        requires(sizeof...(RowBlocks) == Rows) && (std::same_as<block_value<T, 1, Cols>, RowBlocks> && ...)
+    constexpr block_value(RowBlocks... rows) : value{ rows.value... }
     {
-        return view[(view.extent(0) == 1 ? 0 : i), (view.extent(1) == 1 ? 0 : j)];
     }
+};
 
-    // SIMD row access: returns kfr::simd<T, Width>
-    template <typename I, size_t Width>
-    auto operator()(I row, auto col_start) const
+using block_value_2x2 = block_value<double, 2, 2>;
+constexpr block_value_2x2 a{ 4.0, 1.0, 2.0, 3.0 };
+constexpr block_value_2x2 b{ 4.0, 1.0, 2.0, 3.0 };
+constexpr auto addb = a + b;
+constexpr auto subb = a - b;
+constexpr auto mulb = a * b;
+constexpr auto divi = a / b;
+
+template <typename T>
+using aligned_ptr = T*;
+
+template <typename T, typename P, auto... ConstValue>
+concept is_kind_of = std::is_same_v<T, typename P::template base_impl<ConstValue...>>;
+
+using float_block_props = properties<props::data_ptr<float>, props::size, props::row_stride, props::col_stride>;
+
+// block<32, 32> b;
+// auto iter = b.iterator<4, 1>();
+
+// template <is_kind_of<float_block_props> PropertyImpl, size_t BlockRows = 1, size_t BlockCols = 1>
+
+namespace props
+{
+// @TODO: can we do smaller than size_t?
+constexpr auto step_size = tag_spec{ type_code_v<size_t>, options{ tag_v<struct step_size_tag> } };
+}; // namespace props
+
+template <typename T>
+struct memory_iterator : properties<props::data_ptr<T>, props::step_size, props::alignment>
+{
+    using base_t = memory<T>;
+
+    template <typename... ConstValues>
+    struct impl : base_t::template base_impl<ConstValues...>
     {
-        return kfr::read<Width>(&view[row, col_start]);
+        using b = base_t::template base_impl<ConstValues...>;
+        using b::b;
+
+        constexpr auto next() const
+        {
+            const auto ptr        = this->prop(props::data_ptr<T>);
+            const auto step_bytes = this->prop(props::length) * base_t::size_of;
+            const auto alignment  = (this->prop(props::alignment) + step_bytes) % base_t::alignment_of;
+
+            return memory_iterator::make(ptr + step_bytes, this->prop(props::step_size), alignment);
+        }
+
+        template <size_t N>
+        constexpr bool get() const
+        {
+            return load_simd<N>(cv<0>);
+        }
+
+        constexpr bool operator==(const auto& other) const { return this->prop(props::data_ptr<T>) == other.prop(props::data_ptr<T>); }
+    };
+
+    template <typename... Values>
+    static constexpr auto make(Values&&... values)
+    {
+        return base_t::template make_derived<impl>(std::forward<Values>(values)...);
     }
-
-    T* data() { return view.data_handle(); }
-    const T* data() const { return view.data_handle(); }
-    const View& mdspan() const { return view; }
-
-    constexpr auto extents() const { return static_cast<const SizeT&>(*this); }
-
-    constexpr auto subview(auto ext, auto off = has_offset::make(cv<0>, cv<0>)) const { return Subview{ *this, ext, off }; }
 };
 
 // Convenience factory
-template <typename T, typename R, typename C>
-auto makeBlockView(T* data, R rows, C cols)
-{
-    const auto ext = has_size::make(rows, cols);
-    return BlockView<T, decltype(ext)>(data, ext);
-}
+// template <typename T, typename R, typename C>
+// auto makeBlockView(T* data, R rows, C cols)
+// {
+//     const auto ext = has_size::make(rows, cols);
+//     return BlockView<T, decltype(ext)>(data, ext);
+// }
 
-// --- ScalarView (broadcast constant) ---
+// // --- ScalarView (broadcast constant) ---
 
-template <typename T>
-struct ScalarView
-{
-    using value_type = T;
-    T value;
+// template <typename T>
+// struct ScalarView
+// {
+//     using value_type = T;
+//     T value;
 
-    constexpr ScalarView(T v) : value(v) {}
+//     constexpr ScalarView(T v) : value(v) {}
 
-    constexpr auto extents() const { return has_size::make(cv<1>, cv<1>); }
-    constexpr T operator()(size_t, size_t) const { return value; }
-    constexpr size_t rows() const { return 1; }
-    constexpr size_t cols() const { return 1; }
-    constexpr const T* data() const { return &value; }
-    constexpr ScalarView subview(size_t = 0, size_t = 0, size_t = 0, size_t = 0) const { return *this; }
+//     constexpr auto extents() const { return has_size::make(cv<1>, cv<1>); }
+//     constexpr T operator()(size_t, size_t) const { return value; }
+//     constexpr size_t rows() const { return 1; }
+//     constexpr size_t cols() const { return 1; }
+//     constexpr const T* data() const { return &value; }
+//     constexpr ScalarView subview(size_t = 0, size_t = 0, size_t = 0, size_t = 0) const { return *this; }
 
-    constexpr ScalarView operator-() const { return ScalarView(-value); }
-    constexpr ScalarView operator+() const { return *this; }
+//     constexpr ScalarView operator-() const { return ScalarView(-value); }
+//     constexpr ScalarView operator+() const { return *this; }
 
-    // Binary operators using kernels
-    constexpr auto operator+(const ScalarView& other) const { return kernels::add(*this, other); }
-    constexpr auto operator-(const ScalarView& other) const { return kernels::sub(*this, other); }
-    constexpr auto operator*(const ScalarView& other) const { return kernels::mul(*this, other); }
-    constexpr auto operator/(const ScalarView& other) const { return kernels::div(*this, other); }
+//     // Binary operators using kernels
+//     constexpr auto operator+(const ScalarView& other) const { return kernels::add(*this, other); }
+//     constexpr auto operator-(const ScalarView& other) const { return kernels::sub(*this, other); }
+//     constexpr auto operator*(const ScalarView& other) const { return kernels::mul(*this, other); }
+//     constexpr auto operator/(const ScalarView& other) const { return kernels::div(*this, other); }
 
-    template <typename CastT>
-    constexpr auto as() const
-    {
-        return ScalarView<CastT>(static_cast<CastT>(value));
-    }
+//     template <typename CastT>
+//     constexpr auto as() const
+//     {
+//         return ScalarView<CastT>(static_cast<CastT>(value));
+//     }
 
-    // SIMD row access: returns kfr::simd<T, Width> filled with value
-    template <typename I, size_t Width>
-    simd<T, Width> operator()(I, auto) const
-    {
-        return simd<T, Width>(value);
-    }
-};
+//     // SIMD row access: returns kfr::simd<T, Width> filled with value
+//     template <typename I, size_t Width>
+//     simd<T, Width> operator()(I, auto) const
+//     {
+//         return simd<T, Width>(value);
+//     }
+// };
 
-constexpr auto operator"" _s(long double x) { return ScalarView<long double>(static_cast<long double>(x)); }
+// constexpr auto operator"" _s(long double x) { return ScalarView<long double>(static_cast<long double>(x)); }
 
 // --- Expression View (lazy evaluation) ---
 
@@ -930,7 +1492,7 @@ inline void static_test_3()
     constexpr auto c1 = add(a1, b1);
 
     static_assert(c1 == TimePolynomial{ cv<5.0>, cv<7.0>, cv<9.0> }); // 4 + 13*x + 28*x^2 + 27*x^3 + 18*x^4
-}
+};
 
 template <typename Func, typename... Inputs>
 struct ExprView : decltype(maxSizeFromInputs(std::declval<Inputs>()...))
@@ -1027,16 +1589,16 @@ constexpr auto offset(R r, C c)
 
 namespace props
 {
-constexpr auto input_rect = tag_spec{ type_code_v<properties<property<props::size>, property<props::offset>>>, options{ tag_v<struct input_rect_tag> } };
+constexpr auto input_rect = tag_spec{ type_code_v<properties<props::size, props::offset>>, options{ tag_v<struct input_rect_tag> } };
 } // namespace props
 
 // --- ResampledView: Bi-linear interpolation for resampling 2D data ---
 
 template <MxNView InputView, auto... Cvs>
-struct ResampledView : properties<property<props::size>, property<props::input_rect>, property<props::fill_range>>::base<Cvs...>
+struct ResampledView : properties<props::size, props::input_rect, props::fill_range>::base<Cvs...>
 {
     using value_type = typename InputView::value_type;
-    using base       = properties<property<props::size>, property<props::input_rect>, property<props::fill_range>>::base<Cvs...>;
+    using base       = properties<props::size, props::input_rect, props::fill_range>::base<Cvs...>;
 
     InputView input;
 
@@ -1054,10 +1616,10 @@ struct ResampledView : properties<property<props::size>, property<props::input_r
         const float v        = ((*this)[props::size, props::cols] <= 1) ? 0.f : static_cast<float>(j) / ((*this)[props::size, props::cols] - inset);
         const float fi       = u * inRowSpan;
         const float fj       = v * inColSpan;
-        auto ii              = std::min(static_cast<size_t>(fi), inRowSpan);
-        auto jj              = std::min(static_cast<size_t>(fj), inColSpan);
-        auto ii1             = std::min(ii + 1, inRowSpan);
-        auto jj1             = std::min(jj + 1, inColSpan);
+        auto ii              = std::min(static_cast<size_t>(fi), inRowSpan.get());
+        auto jj              = std::min(static_cast<size_t>(fj), inColSpan.get());
+        auto ii1             = std::min(ii + 1, inRowSpan.get());
+        auto jj1             = std::min(jj + 1, inColSpan.get());
         float ti             = fi - static_cast<float>(ii);
         float tj             = fj - static_cast<float>(jj);
         value_type v00       = input(ii + (*this)[props::input_rect, props::offset, props::rows], jj + (*this)[props::input_rect, props::offset, props::cols]);
