@@ -84,8 +84,12 @@ struct col_offset_getter : Base
 namespace props
 {
 
-constexpr auto rows       = tag_spec{ type_code_v<size_t>, options{ tag_v<struct row_tag>, mixin_option<row_getter>{} } };
-constexpr auto cols       = tag_spec{ type_code_v<size_t>, options{ tag_v<struct col_tag>, mixin_option<col_getter>{} } };
+constexpr auto rows = tag_spec{ type_code_v<size_t>, options{ tag_v<struct row_tag>, mixin_option<row_getter>{} } };
+constexpr auto cols = tag_spec{ type_code_v<size_t>, options{ tag_v<struct col_tag>, mixin_option<col_getter>{} } };
+
+constexpr auto row_offset = tag_spec{ type_code_v<size_t>, options{ tag_v<struct row_offset_tag> } };
+constexpr auto col_offset = tag_spec{ type_code_v<size_t>, options{ tag_v<struct col_offset_tag> } };
+
 constexpr auto fill_range = tag_spec{ type_code_v<bool>, options{ tag_v<struct fill_range_tag> } };
 
 }; // namespace props
@@ -93,7 +97,16 @@ constexpr auto fill_range = tag_spec{ type_code_v<bool>, options{ tag_v<struct f
 
 using has_rows   = property<props::rows>;
 using has_size   = properties<props::rows, props::cols>;
-using has_offset = properties<props::rows, props::cols>;
+using has_offset = properties<props::row_offset, props::col_offset>;
+
+using row_span = properties<props::rows, props::row_offset>;
+using col_span = properties<props::cols, props::col_offset>;
+
+template <typename T>
+concept is_row_span = std::is_same_v<typename std::remove_cvref_t<T>::properties_base_t, row_span>;
+
+template <typename T>
+concept is_col_span = std::is_same_v<typename std::remove_cvref_t<T>::properties_base_t, col_span>;
 
 constexpr auto row = has_rows::make(cv<10>);
 static_assert(row.get() == 10);
@@ -106,8 +119,8 @@ constexpr auto off  = has_offset::make(cv<2>, cv<3>);
 
 static_assert(size[props::rows] == 0);
 static_assert(size[props::cols] == 1);
-static_assert(off[props::rows] == 2);
-static_assert(off[props::cols] == 3);
+static_assert(off[props::row_offset] == 2);
+static_assert(off[props::col_offset] == 3);
 
 namespace props
 {
@@ -131,8 +144,8 @@ constexpr auto options_2 = options{ tags }.retagged(tag<struct Z>{});
 static_assert(rect.prop(props::size) == has_size::make(cv<0>, cv<1>));
 static_assert(rect[props::size, props::rows] == 0);
 static_assert(rect[props::size, props::cols] == 1);
-static_assert(rect[props::offset, props::rows] == 2);
-static_assert(rect[props::offset, props::cols] == 3);
+static_assert(rect[props::offset, props::row_offset] == 2);
+static_assert(rect[props::offset, props::col_offset] == 3);
 
 using array_size_t = has_size::transform_specs_t<[](auto spec)
                                                  {
@@ -164,8 +177,8 @@ constexpr auto new_rect      = rect.transform(identity_spec_transform, [](const 
 // Static assert to check that the transform worked correctly
 static_assert(new_rect[props::size, props::rows] == 0);
 static_assert(new_rect[props::size, props::cols] == 2);
-static_assert(new_rect[props::offset, props::rows] == 4);
-static_assert(new_rect[props::offset, props::cols] == 6);
+static_assert(new_rect[props::offset, props::row_offset] == 4);
+static_assert(new_rect[props::offset, props::col_offset] == 6);
 
 static_assert(has_size::make(cv<10>, cv<11>)[props::rows] == 10);
 static_assert(sizeof(decltype(has_size::make(cv<10>, cv<10>))) == 1);
@@ -681,6 +694,20 @@ struct memory_mixin
             return Bases...[0] ::properties_base_t::make(new_ptr, new_alignment, this->prop(props::alignment), rows, cols, this->prop(props::row_stride), this->prop(props::col_stride));
         }
 
+        constexpr auto operator[](auto row, auto col) const -> T
+        {
+            if (is_row_span<decltype(row)> || is_col_span<decltype(col)>)
+            {
+                return slice(row[props::row_offset], col[props::col_offset], row[props::rows], col[props::cols]);
+            }
+            else
+            {
+                const auto new_ptr = this->prop(props::data_ptr<T>) + this->pointer_offset(row, col);
+
+                return *new_ptr;
+            }
+        }
+
         // Utility function to handle SIMD loading with different strides
         template <typename ResultType, size_t TotalValues>
         static auto load_simd_with_stride(auto ptr, auto is_aligned, auto stride) -> ResultType
@@ -744,13 +771,15 @@ struct memory_mixin
             }
         }
 
-    public:
         template <size_t Rows, size_t Cols>
-        constexpr simd_vector<value_type, Rows * Cols> load_simd(auto row_offset, auto col_offset) const
+        constexpr auto load_simd(auto row_offset, auto col_offset) const -> simd_block<value_type, Rows, Cols, Axis::Col>
         {
-            using result_t              = simd_vector<T, Rows * Cols>;
+            using result_t              = simd_block<value_type, Rows, Cols, Axis::Col>;
             constexpr auto total_values = Rows * Cols;
 
+            constexpr auto row_is_power_of_2 = (Rows & (Rows - 1)) == 0;
+            constexpr auto col_is_power_of_2 = (Cols & (Cols - 1)) == 0;
+            static_assert(row_is_power_of_2 && col_is_power_of_2, "Rows and Cols must be powers of two for SIMD loading");
             tagged_value_assert(row_offset < this->prop(props::rows), "Row offset out of bounds in block memory view");
             tagged_value_assert(col_offset < this->prop(props::cols), "Column offset out of bounds in block memory view");
             tagged_value_assert(row_offset + Rows <= this->prop(props::rows), "Row slice out of bounds in block memory view");
@@ -770,19 +799,19 @@ struct memory_mixin
                 const auto new_ptr          = this->prop(props::data_ptr<T>) + memory_increment;
                 const auto scalar_value     = *new_ptr.get();
 
-                return simd_vector_filled<total_values>(scalar_value);
+                return result_t(simd_vector_filled<total_values>(scalar_value));
             }
             else if (row_broadcast && Rows > 1)
             {
                 // Row broadcast: same row repeated for all rows
                 auto first_row = load_simd<1, Cols>(row_offset, col_offset);
-                return simd_vector_filled<total_values, Cols>(first_row);
+                return result_t(simd_vector_filled<total_values, Cols>(first_row.raw()));
             }
             else if (col_broadcast && Cols > 1)
             {
                 // Column broadcast: same column repeated for all columns
                 auto first_col = load_simd<Rows, 1>(row_offset, col_offset);
-                return simd_vector_filled<total_values, Rows>(first_col);
+                return result_t(simd_vector_filled<total_values, Rows>(first_col.raw()));
             }
 
             // Handle 1D cases (row or column vectors) with strided loading
@@ -799,11 +828,11 @@ struct memory_mixin
                 constexpr auto direction = (Rows == 1) ? Direction::ColMajor : Direction::RowMajor;
                 if constexpr (Cols > 1)
                 {
-                    return load_simd_with_stride<result_t, total_values>(new_ptr, is_aligned, this->prop(props::col_stride));
+                    return result_t(load_simd_with_stride<simd_vector<value_type, total_values>, total_values>(new_ptr, is_aligned, this->prop(props::col_stride)));
                 }
                 else
                 {
-                    return load_simd_with_stride<result_t, total_values>(new_ptr, is_aligned, this->prop(props::row_stride));
+                    return result_t(load_simd_with_stride<simd_vector<value_type, total_values>, total_values>(new_ptr, is_aligned, this->prop(props::row_stride)));
                 }
             }
             else
@@ -813,10 +842,11 @@ struct memory_mixin
                 alignas(64) std::array<simd_vector<value_type, Cols>, Rows> row_vectors;
                 for (size_t i = 0; i < Rows; ++i)
                 {
-                    row_vectors[i] = load_simd<1, Cols>(row_offset + i, col_offset);
+                    auto row_block = load_simd<1, Cols>(row_offset + i, col_offset);
+                    row_vectors[i] = row_block.raw();
                 }
                 // Concatenate rows into single vector
-                return *reinterpret_cast<const result_t*>(row_vectors.data());
+                return result_t(*reinterpret_cast<const simd_vector<value_type, total_values>*>(row_vectors.data()));
             }
         }
     };

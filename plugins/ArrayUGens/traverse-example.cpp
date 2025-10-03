@@ -74,7 +74,7 @@ constexpr auto make_node_with_mixin(operation<Operation>, std::integral_constant
 
 // Convenience wrapper for cleaner syntax
 template <auto Operation, Id MixinHash>
-constexpr auto op_with_mixin_v = std::pair{operation<Operation>{}, std::integral_constant<Id, MixinHash>{}};
+constexpr auto op_with_mixin_v = std::pair{ operation<Operation>{}, std::integral_constant<Id, MixinHash>{} };
 
 // Even simpler: direct construction helper
 template <auto Operation, Id MixinHash, typename... NodeTypes>
@@ -87,9 +87,7 @@ constexpr auto node_with_mixin(NodeTypes... input_nodes)
 template <auto Operation, typename InputTuple>
 constexpr auto make_node_from_tuple(operation<Operation> op, InputTuple inputs)
 {
-    return std::apply([op](auto... input_nodes) {
-        return Node{op, input_nodes...};
-    }, inputs);
+    return std::apply([op](auto... input_nodes) { return Node{ op, input_nodes... }; }, inputs);
 }
 
 // Helper to check if a node ID is already in a tuple
@@ -318,29 +316,33 @@ constexpr auto generate_reader_count_graph(Node<Operation, Inputs...> original_n
 {
     // Calculate reader count for this node
     constexpr int reader_count = count_readers_for_node(original_node.id, root_for_analysis);
-    
-    if constexpr (sizeof...(Inputs) == 0) {
+
+    if constexpr (sizeof...(Inputs) == 0)
+    {
         // Leaf node - no inputs
         return node_with_mixin<reader_count, original_node.id>();
     }
-    else if constexpr (sizeof...(Inputs) == 1) {
+    else if constexpr (sizeof...(Inputs) == 1)
+    {
         // One input - recursively generate reader count version
-        constexpr auto input0_id = original_node.template input_id<0>;
-        using Input0Type = node_from_id_t<input0_id>;
+        constexpr auto input0_id   = original_node.template input_id<0>;
+        using Input0Type           = node_from_id_t<input0_id>;
         auto input0_reader_version = generate_reader_count_graph(Input0Type{}, root_for_analysis);
         return node_with_mixin<reader_count, original_node.id>(input0_reader_version);
     }
-    else if constexpr (sizeof...(Inputs) == 2) {
+    else if constexpr (sizeof...(Inputs) == 2)
+    {
         // Two inputs - recursively generate reader count versions
-        constexpr auto input0_id = original_node.template input_id<0>;
-        constexpr auto input1_id = original_node.template input_id<1>;
-        using Input0Type = node_from_id_t<input0_id>;
-        using Input1Type = node_from_id_t<input1_id>;
+        constexpr auto input0_id   = original_node.template input_id<0>;
+        constexpr auto input1_id   = original_node.template input_id<1>;
+        using Input0Type           = node_from_id_t<input0_id>;
+        using Input1Type           = node_from_id_t<input1_id>;
         auto input0_reader_version = generate_reader_count_graph(Input0Type{}, root_for_analysis);
         auto input1_reader_version = generate_reader_count_graph(Input1Type{}, root_for_analysis);
         return node_with_mixin<reader_count, original_node.id>(input0_reader_version, input1_reader_version);
     }
-    else {
+    else
+    {
         // For now, limit to 2 inputs for demo
         static_assert(sizeof...(Inputs) <= 2, "Demo supports up to 2 inputs for reader count graph generation");
     }
@@ -546,115 +548,124 @@ int main()
 
     // Generate reader count graph automatically using our function!
     constexpr auto G_readers = generate_reader_count_graph(G, G);
-    
+
     std::cout << "Generated G_readers with operation=" << G_readers.operation << std::endl;
 
     // Test just the root node with a simple visitor that constructs a new node
     auto simple_show = [](auto original_node, auto reader_count_node, auto get_input)
     {
-        constexpr auto input_count = decltype(original_node)::input_count;
+        constexpr auto input_count  = decltype(original_node)::input_count;
         constexpr auto reader_count = decltype(reader_count_node)::operation;
-        
+
         // Collect inputs using the tuple approach - no branching!
-        auto input_tuple = [&]<std::size_t... Is>(std::index_sequence<Is...>) {
-            return std::make_tuple(get_input.template operator()<Is>()...);
-        }(std::make_index_sequence<input_count>{});
-        
+        auto input_tuple = [&]<std::size_t... Is>(std::index_sequence<Is...>) { return std::make_tuple(get_input.template operator()<Is>()...); }(std::make_index_sequence<input_count>{});
+
         // Construct Node{reader_count, inputs...} from tuple
         return make_node_from_tuple(op_v<reader_count>, input_tuple);
     };
 
     // Now test with visit_node on the complete graph!
     auto full_result = visit_node(simple_show, G, G_readers);
-    std::cout << "visit_node(simple_show, G, G_readers): Created Node with operation=" << full_result.operation 
-              << " and ID=" << full_result.id << std::endl;
-              
+    std::cout << "visit_node(simple_show, G, G_readers): Created Node with operation=" << full_result.operation << " and ID=" << full_result.id << std::endl;
+
     // Also test a leaf node for comparison
     constexpr auto A_readers = generate_reader_count_graph(A, G);
-    auto leaf_result = visit_node(simple_show, A, A_readers);
-    std::cout << "visit_node(simple_show, A, A_readers): Created Node with operation=" << leaf_result.operation 
-              << " and ID=" << leaf_result.id << std::endl;
+    auto leaf_result         = visit_node(simple_show, A, A_readers);
+    std::cout << "visit_node(simple_show, A, A_readers): Created Node with operation=" << leaf_result.operation << " and ID=" << leaf_result.id << std::endl;
 
     std::cout << "✓ Reader count concept demonstrated!" << std::endl;
-    
+
     std::cout << std::endl;
     std::cout << "=== RECURSIVE NODE PRINTER ===" << std::endl;
-    
+
     // Create a structured printer that collects node info in traversal order
-    auto structured_printer = [](auto node, auto get_input) -> std::vector<std::string> {
+    auto structured_printer = [](auto node, auto get_input) -> std::vector<std::string>
+    {
         constexpr auto input_count = decltype(node)::input_count;
-        
+
         // Get operation info - try to show meaningful names for our known operations
         std::string op_name;
-        if constexpr (std::is_same_v<decltype(node.operation), decltype(func_const)>) {
+        if constexpr (std::is_same_v<decltype(node.operation), decltype(func_const)>)
+        {
             op_name = "const";
-        } else if constexpr (std::is_same_v<decltype(node.operation), decltype(func_add)>) {
+        }
+        else if constexpr (std::is_same_v<decltype(node.operation), decltype(func_add)>)
+        {
             op_name = "add";
-        } else if constexpr (std::is_same_v<decltype(node.operation), decltype(func_mul)>) {
+        }
+        else if constexpr (std::is_same_v<decltype(node.operation), decltype(func_mul)>)
+        {
             op_name = "mul";
-        } else if constexpr (std::is_same_v<decltype(node.operation), decltype(func_sub)>) {
+        }
+        else if constexpr (std::is_same_v<decltype(node.operation), decltype(func_sub)>)
+        {
             op_name = "sub";
-        } else if constexpr (std::is_integral_v<decltype(node.operation)>) {
+        }
+        else if constexpr (std::is_integral_v<decltype(node.operation)>)
+        {
             op_name = "reader_count=" + std::to_string(node.operation);
-        } else {
+        }
+        else
+        {
             op_name = "unknown_op";
         }
-        
+
         std::vector<std::string> result;
-        
+
         // First collect all input node info (traversal order)
-        if constexpr (input_count > 0) {
-            auto input_results = [&]<std::size_t... Is>(std::index_sequence<Is...>) {
-                return std::make_tuple(get_input.template operator()<Is>()...);
-            }(std::make_index_sequence<input_count>{});
-            
+        if constexpr (input_count > 0)
+        {
+            auto input_results = [&]<std::size_t... Is>(std::index_sequence<Is...>) { return std::make_tuple(get_input.template operator()<Is>()...); }(std::make_index_sequence<input_count>{});
+
             // Add all input nodes first (depth-first traversal order)
-            std::apply([&result](auto... input_vecs) {
-                ((result.insert(result.end(), input_vecs.begin(), input_vecs.end())), ...);
-            }, input_results);
+            std::apply([&result](auto... input_vecs) { ((result.insert(result.end(), input_vecs.begin(), input_vecs.end())), ...); }, input_results);
         }
-        
+
         // Then add current node info
         std::string node_line = "Node " + std::to_string(node.id) + ": " + op_name;
-        
-        if constexpr (input_count > 0) {
+
+        if constexpr (input_count > 0)
+        {
             node_line += " (inputs: ";
-            
+
             // Use template-safe access to input IDs
-            auto add_input_ids = [&node_line]<std::size_t... Is>(std::index_sequence<Is...>) {
+            auto add_input_ids = [&node_line]<std::size_t... Is>(std::index_sequence<Is...>)
+            {
                 std::size_t count = 0;
                 ((node_line += (count++ > 0 ? ", " : "") + std::to_string(decltype(node)::template input_id<Is>)), ...);
             };
             add_input_ids(std::make_index_sequence<input_count>{});
-            
+
             node_line += ")";
         }
-        
+
         result.push_back(node_line);
         return result;
     };
-    
+
     // Helper to print a vector of strings line by line
-    auto print_lines = [](const std::vector<std::string>& lines) {
-        for (const auto& line : lines) {
+    auto print_lines = [](const std::vector<std::string>& lines)
+    {
+        for (const auto& line : lines)
+        {
             std::cout << "  " << line << std::endl;
         }
     };
-    
+
     // Print the original graph
     std::cout << "Original graph structure (traversal order):" << std::endl;
     auto original_lines = visit_node(structured_printer, G);
     print_lines(original_lines);
-    
-    // Print the reader count graph  
+
+    // Print the reader count graph
     std::cout << "\nReader count graph structure (traversal order):" << std::endl;
     auto reader_count_lines = visit_node(structured_printer, G_readers);
     print_lines(reader_count_lines);
-    
+
     // Print the newly constructed graph from simple_show
     std::cout << "\nNewly constructed graph from visit_node(simple_show, G, G_readers):" << std::endl;
     auto constructed_lines = visit_node(structured_printer, full_result);
     print_lines(constructed_lines);
-    
+
     std::cout << "✓ Recursive node printer working!" << std::endl;
 }

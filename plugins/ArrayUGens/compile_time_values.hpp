@@ -1,8 +1,10 @@
 #pragma once
 
+#include "tuple_utils.hpp"
 #include "type_tools.hpp"
 
 #include <cassert>
+#include <future>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -87,7 +89,10 @@ struct join_tags_impl<tag<LHS...>, tag<RHS...>>
 template <is_tag LHS, is_tag RHS>
 using join_tags_t = typename join_tags_impl<LHS, RHS>::type;
 
-constexpr auto join_tags(auto lhs, auto rhs) { return join_tags_t<std::remove_cvref_t<decltype(lhs)>, std::remove_cvref_t<decltype(rhs)>>{}; }
+constexpr auto join_tags(auto lhs, auto rhs)
+{
+    return join_tags_t<std::remove_cvref_t<decltype(lhs)>, std::remove_cvref_t<decltype(rhs)>>{};
+}
 
 template <typename... Tags>
 tag(Tags...) -> tag<Tags...>;
@@ -186,7 +191,10 @@ struct options : value_tuple<Options...>
 
     constexpr options(auto...) {};
 
-    static constexpr bool has_option(auto detect) { return ((detect == Options) || ...); }
+    static constexpr bool has_option(auto detect)
+    {
+        return ((detect == Options) || ...);
+    }
 
     template <typename Option>
     using has_option_t = std::bool_constant<has_option(Tag)>;
@@ -202,11 +210,19 @@ struct options : value_tuple<Options...>
         return options<NewTag{}, Options...>{};
     };
 
-    static constexpr auto untagged() { return options<no_tag{}, Options...>{}; }
+    static constexpr auto untagged()
+    {
+        return options<no_tag{}, Options...>{};
+    }
 
     constexpr auto mixins() const
     {
-        return filter_items([](auto item) { return requires { decltype(item)::is_mixin_option; } && item.is_mixin_option; }, Options...);
+        return filter_items(
+            [](auto item)
+            {
+                return requires { decltype(item)::is_mixin_option; } && item.is_mixin_option;
+            },
+            Options...);
     }
 };
 
@@ -287,13 +303,15 @@ using subproperty_cast_t = std::remove_cvref_t<decltype(subproperty_cast(std::de
 template <typename T>
 constexpr auto unwrap_value(T const& value)
 {
-    if constexpr (is_constant_value<T>)
+    using DecayedT = std::remove_cvref_t<T>;
+
+    if constexpr (is_constant_value<DecayedT>)
     {
-        return value.get();
+        return unwrap_value(value.get());
     }
-    else if constexpr (is_runtime_value<T>)
+    else if constexpr (is_runtime_value<DecayedT>)
     {
-        return value.get();
+        return unwrap_value(value.get());
     }
     else
     {
@@ -335,7 +353,10 @@ struct apply_wrapper
     template <typename Rhs>
     constexpr auto operator|(Rhs const&) const
     {
-        return apply_wrapper<[](auto const&... args) { return Rhs::func(func(args...)); }>{};
+        return apply_wrapper<[](auto const&... args)
+                             {
+                                 return Rhs::func(func(args...));
+                             }>{};
     }
 };
 
@@ -344,20 +365,32 @@ template <auto Func>
 constexpr auto apply_values = apply_wrapper<Func>{};
 
 template <typename T>
+using unwrapped_type = std::remove_cvref_t<decltype(unwrap_value(std::declval<T>()))>;
+
+template <typename T>
 struct equals_mixin
 {
     constexpr auto operator==(auto const& other) const
     {
-        return apply_values<[](auto a, auto b) { return a == b; }>(this->get_class(), other);
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a == b;
+                            }>(this->get_class(), other);
     }
 
     constexpr auto operator!=(auto const& other) const
     {
-        return apply_values<[](auto a, auto b) { return a != b; }>(this->get_class(), other);
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a != b;
+                            }>(this->get_class(), other);
     }
 
 private:
-    constexpr auto get_class() const -> T const& { return static_cast<T const&>(*this); }
+    constexpr auto get_class() const -> T const&
+    {
+        return static_cast<T const&>(*this);
+    }
 };
 
 template <typename T>
@@ -365,26 +398,41 @@ struct equality_mixin
 {
     constexpr auto operator<=(auto const& other) const
     {
-        return apply_values<[](auto a, auto b) { return a <= b; }>(this->get_class(), other);
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a <= b;
+                            }>(this->get_class(), other);
     }
 
     constexpr auto operator<(auto const& other) const
     {
-        return apply_values<[](auto a, auto b) { return a < b; }>(this->get_class(), other);
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a < b;
+                            }>(this->get_class(), other);
     }
 
     constexpr auto operator>=(auto const& other) const
     {
-        return apply_values<[](auto a, auto b) { return a >= b; }>(this->get_class(), other);
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a >= b;
+                            }>(this->get_class(), other);
     }
 
     constexpr auto operator>(auto const& other) const
     {
-        return apply_values<[](auto a, auto b) { return a > b; }>(this->get_class(), other);
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a > b;
+                            }>(this->get_class(), other);
     }
 
 private:
-    constexpr auto get_class() const -> T const& { return static_cast<T const&>(*this); }
+    constexpr auto get_class() const -> T const&
+    {
+        return static_cast<T const&>(*this);
+    }
 };
 
 template <typename T>
@@ -392,21 +440,33 @@ struct boolean_mixin
 {
     constexpr auto operator&&(auto const& other) const
     {
-        return apply_values<[](auto a, auto b) { return a && b; }>(this->get_class(), other);
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a && b;
+                            }>(this->get_class(), other);
     }
 
     constexpr auto operator||(auto const& other) const
     {
-        return apply_values<[](auto a, auto b) { return a || b; }>(this->get_class(), other);
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a || b;
+                            }>(this->get_class(), other);
     }
 
     constexpr auto operator!() const
     {
-        return apply_values<[](auto a) { return !a; }>(this->get_class());
+        return apply_values<[](auto a)
+                            {
+                                return !a;
+                            }>(this->get_class());
     }
 
 private:
-    constexpr auto get_class() const -> T const& { return static_cast<T const&>(*this); }
+    constexpr auto get_class() const -> T const&
+    {
+        return static_cast<T const&>(*this);
+    }
 };
 
 template <size_t Alignment, typename T>
@@ -420,11 +480,17 @@ struct pointer_mixin
 {
     constexpr auto operator+(auto other) const
     {
-        return apply_values<[](auto a, auto b) { return a + b; }>(this->get_class(), other);
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a + b;
+                            }>(this->get_class(), other);
     }
 
 private:
-    constexpr auto get_class() const -> T const& { return static_cast<T const&>(*this); }
+    constexpr auto get_class() const -> T const&
+    {
+        return static_cast<T const&>(*this);
+    }
 };
 
 template <typename T>
@@ -432,26 +498,41 @@ struct math_ops_mixin
 {
     constexpr auto operator+(auto const& other) const
     {
-        return apply_values<[](const auto a, const auto b) { return a + b; }>(this->get_class(), other);
+        return apply_values<[](const auto a, const auto b)
+                            {
+                                return a + b;
+                            }>(this->get_class(), other);
     }
 
     constexpr auto operator-(auto const& other) const
     {
-        return apply_values<[](auto a, auto b) { return a - b; }>(this->get_class(), other);
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a - b;
+                            }>(this->get_class(), other);
     }
 
     constexpr auto operator*(auto const& other) const
     {
-        return apply_values<[](auto a, auto b) { return a * b; }>(this->get_class(), other);
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a * b;
+                            }>(this->get_class(), other);
     }
 
     constexpr auto operator/(auto const& other) const
     {
-        return apply_values<[](auto a, auto b) { return a / b; }>(this->get_class(), other);
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a / b;
+                            }>(this->get_class(), other);
     }
 
 private:
-    constexpr auto get_class() const -> T const& { return static_cast<T const&>(*this); }
+    constexpr auto get_class() const -> T const&
+    {
+        return static_cast<T const&>(*this);
+    }
 };
 
 template <typename T>
@@ -459,11 +540,17 @@ struct integral_math_ops_mixin
 {
     constexpr auto operator%(auto const& other) const
     {
-        return apply_values<[](const auto a, const auto b) { return a % b; }>(this->get_class(), other);
+        return apply_values<[](const auto a, const auto b)
+                            {
+                                return a % b;
+                            }>(this->get_class(), other);
     }
 
 private:
-    constexpr auto get_class() const -> T const& { return static_cast<T const&>(*this); }
+    constexpr auto get_class() const -> T const&
+    {
+        return static_cast<T const&>(*this);
+    }
 };
 
 template <typename T>
@@ -547,9 +634,14 @@ struct mixins : conditional_mixin<supports_equals<ValueT>, equals_mixin<T>>,
                 conditional_mixin<supports_integral_math_ops<ValueT>, integral_math_ops_mixin<T>>,
                 conditional_mixin<supports_call_operator<ValueT> || Options.has_option(mixin_options::callable), callable_mixin<T>>
 {
-    using mixins_list =
-        std::tuple<conditional_mixin<supports_equals<ValueT>, equals_mixin<T>>, conditional_mixin<supports_equality<ValueT>, equality_mixin<T>>, conditional_mixin<supports_pointer<ValueT>, pointer_mixin<T>>, conditional_mixin<supports_math_ops<ValueT>, math_ops_mixin<T>>,
-                   conditional_mixin<supports_boolean_ops<ValueT>, boolean_mixin<T>>, conditional_mixin<supports_integral_math_ops<ValueT>, integral_math_ops_mixin<T>>, conditional_mixin<supports_call_operator<ValueT> || Options.has_option(mixin_options::callable), callable_mixin<T>>>;
+    using mixins_list = std::tuple<
+        conditional_mixin<supports_equals<ValueT>, equals_mixin<T>>,
+        conditional_mixin<supports_equality<ValueT>, equality_mixin<T>>,
+        conditional_mixin<supports_pointer<ValueT>, pointer_mixin<T>>,
+        conditional_mixin<supports_math_ops<ValueT>, math_ops_mixin<T>>,
+        conditional_mixin<supports_boolean_ops<ValueT>, boolean_mixin<T>>,
+        conditional_mixin<supports_integral_math_ops<ValueT>, integral_math_ops_mixin<T>>,
+        conditional_mixin<supports_call_operator<ValueT> || Options.has_option(mixin_options::callable), callable_mixin<T>>>;
 };
 
 template <typename Storage, auto Options>
@@ -581,9 +673,18 @@ struct runtime_value : mixins<Storage, runtime_value<Storage, Options>, Options>
 
     value_t value;
 
-    constexpr auto& get() const { return value; }
-    constexpr auto untagged() const { return runtime_value<Storage, Options.untagged()>{ value }; }
-    constexpr operator value_t() const { return get(); }
+    constexpr auto& get() const
+    {
+        return value;
+    }
+    constexpr auto untagged() const
+    {
+        return runtime_value<Storage, Options.untagged()>{ value };
+    }
+    constexpr operator value_t() const
+    {
+        return get();
+    }
 };
 
 template <typename Input>
@@ -614,9 +715,18 @@ struct constant_value : mixins<Storage, constant_value<Storage, Value, Options>,
     static constexpr bool is_constant = true;
     static constexpr auto const_value = Value;
 
-    constexpr auto& get() const { return const_value; }
-    constexpr auto untagged() const { return constant_value<Storage, Value, Options.untagged()>{}; }
-    constexpr operator value_t() const { return get(); }
+    constexpr auto& get() const
+    {
+        return const_value;
+    }
+    constexpr auto untagged() const
+    {
+        return constant_value<Storage, Value, Options.untagged()>{};
+    }
+    constexpr operator value_t() const
+    {
+        return get();
+    }
 
     // Equality operator - be more specific to avoid ambiguity with !=
     template <typename OtherType>
@@ -626,23 +736,53 @@ struct constant_value : mixins<Storage, constant_value<Storage, Value, Options>,
     }
 };
 
+template <auto V>
+struct __nttp_probe
+{
+};
+
+// Strong version: call must be a core constant expression AND its result NTTP-usable.
+#define CAN_MATERIALIZE_CALL(F_EXPR, /* args... */...) (requires { typename __nttp_probe<std::invoke((F_EXPR), __VA_ARGS__)>; })
+
+// Lighter version: just “constexpr-invocable” (result type can be non-NTTP).
+// We force CE via a dummy NTTP of *int* that discards the call’s value.
+#define IS_CONSTEXPR_INVOKABLE(F_EXPR, /* args... */...)                                                                                                                                                                                                                                                   \
+    (requires {                                                                                                                                                                                                                                                                                            \
+        []<int = ((void)std::invoke((F_EXPR), __VA_ARGS__), 0)>()                                                                                                                                                                                                                                          \
+        {                                                                                                                                                                                                                                                                                                  \
+        };                                                                                                                                                                                                                                                                                                 \
+    })
+
 template <auto Func>
 template <typename... Args>
 constexpr auto apply_wrapper<Func>::operator()(Args const&... args) const
 {
     using result_type = std::remove_cvref_t<decltype(Func(unwrap_value(args)...))>;
 
-    if constexpr ((is_constant_value<Args> && ...))
+    // @TODO lets make some rigorous tests for this, beacuse the behavior is subtle....
+    if constexpr (CAN_MATERIALIZE_CALL(Func, unwrap_value(args)...))
     {
         // All arguments are constant - evaluate at compile time
-        constexpr auto result = Func(Args::const_value...);
-        return constant_value<result_type, result>{};
+        constexpr auto result = Func(unwrap_value(args)...);
+        if constexpr (is_constant_value<decltype(result)>)
+        {
+            return result;
+        }
+        else
+        {
+            return constant_value<result_type, unwrap_value(result)>{};
+        }
+    }
+    else if constexpr ((maybe_constant_value<Args> || ...))
+    {
+        // At least one argument is a c_value, so we want to return a c_value
+        const auto result = Func(unwrap_value(args)...);
+        return runtime_value<result_type>{ unwrap_value(result) };
     }
     else
     {
-        // At least one argument is runtime - evaluate at runtime
-        const auto result = runtime_value<result_type>{ Func(unwrap_value(args)...) };
-        return result;
+        // NO values are c_values, so we just keep the "raw" value.
+        return Func(std::forward<decltype(args)>(args)...);
     }
 }
 
@@ -772,6 +912,18 @@ template <auto V, auto Options = default_options>
     requires(is_options<decltype(Options)>)
 constexpr auto cv{ c_value<std::remove_cvref_t<decltype(V)>, V, Options>{} };
 
+constexpr auto callable_opts = options{ no_tag{}, cv<mixin_options::callable> };
+constexpr auto func =
+    cv<[](auto a, auto b)
+       {
+           return a * b;
+       },
+       callable_opts>;
+
+template <auto V, auto Options = default_options>
+    requires(is_options<decltype(Options)>)
+constexpr auto cv_func{ c_value<std::remove_cvref_t<decltype(V)>, V, options{ no_tag{}, cv<mixin_options::callable> }>{} };
+
 template <typename Storage, auto Options = default_options>
     requires(is_options<decltype(Options)>)
 struct tag_spec
@@ -785,7 +937,9 @@ struct tag_spec
     constexpr tag_spec(tag_spec&&)                 = default;
     constexpr tag_spec& operator=(const tag_spec&) = default;
     constexpr tag_spec& operator=(tag_spec&&)      = default;
-    constexpr tag_spec(auto...) {}
+    constexpr tag_spec(auto...)
+    {
+    }
 
     // @TODO not ideal because these get duplicated, right?
     template <typename Tag>
@@ -878,7 +1032,10 @@ struct property
             return T{ this->get() };
         }
 
-        static constexpr const base_impl& get_cast(auto const& value) { return static_cast<base_impl>(value).get(); }
+        static constexpr const base_impl& get_cast(auto const& value)
+        {
+            return static_cast<base_impl>(value).get();
+        }
 
         template <auto SearchSpec, auto NewConstValue>
             requires(is_tag_spec<decltype(SearchSpec)>)
@@ -897,7 +1054,10 @@ struct property
     template <typename V>
     base_impl(V) -> base_impl<unwrap_const_value<V>()>;
 
-    static constexpr auto make(auto const& value) { return base_impl{ value }; }
+    static constexpr auto make(auto const& value)
+    {
+        return base_impl{ value };
+    }
 };
 
 template <typename T>
@@ -913,12 +1073,23 @@ struct is_callable<callable_mixin<T>> : std::true_type
 inline void static_test_1()
 {
     constexpr auto callable_opts = options{ no_tag{}, cv<mixin_options::callable> };
-    constexpr auto func          = cv<[](auto a, auto b) { return a * b; }, callable_opts>;
+    constexpr auto func =
+        cv<[](auto a, auto b)
+           {
+               return a * b;
+           },
+           callable_opts>;
 
     static_assert(callable_opts.has_option(mixin_options::callable), "Callable option should be set");
 
     constexpr auto func_result_const    = func(cv<3>, cv<4>); // Should be c_value<int, 12>
     constexpr auto func_result_nonconst = func(3, cv<4>); // Should be c_value<int, 12>
+
+    static_assert(CAN_MATERIALIZE_CALL(func.const_value, cv<3>, cv<4>));
+    constexpr auto func_actual = func.const_value;
+    static_assert(CAN_MATERIALIZE_CALL(func_actual, cv<3>, cv<4>));
+    constexpr auto func_actual_result = apply_values<func_actual>(cv<3>, cv<4>);
+    static_assert(is_constant_value<decltype(func_actual_result)>);
 
     static_assert(is_constant_value<decltype(func_result_const)>);
     static_assert(is_runtime_value<decltype(func_result_nonconst)>);
@@ -930,7 +1101,10 @@ struct const_pack
     template <template <auto...> typename BaseT>
     using apply = BaseT<Consts...>;
 
-    static constexpr auto append(auto newConst) { return const_pack<Consts..., newConst>{}; }
+    static constexpr auto append(auto newConst)
+    {
+        return const_pack<Consts..., newConst>{};
+    }
 
     static constexpr auto size   = sizeof...(Consts);
     static constexpr auto values = std::make_tuple(Consts...);
@@ -1054,7 +1228,10 @@ struct properties_impl
     template <auto parent_tag>
     using as_subproperties_of = properties_impl<Mixin, subproperty_cast_t<PropertySpecs, parent_tag>...>;
 
-    static constexpr auto transform_specs(auto transform_func) { return properties_impl<Mixin, decltype(PropertySpecs::transform_spec(transform_func))...>{}; }
+    static constexpr auto transform_specs(auto transform_func)
+    {
+        return properties_impl<Mixin, decltype(PropertySpecs::transform_spec(transform_func))...>{};
+    }
 
     template <auto transform_func>
     using transform_specs_t = decltype(transform_specs(transform_func));
@@ -1086,7 +1263,10 @@ struct properties_impl
         template <auto Spec, auto NewConstValue>
         using replace_with_const = instance_t<infer_base<PropertySpecs, ConstValue>::template replace_with_const<Spec, NewConstValue>::const_value...>;
 
-        decltype(auto) get() const { return *this; }
+        decltype(auto) get() const
+        {
+            return *this;
+        }
 
         template <typename Other>
             requires(std::is_same_v<properties_base_t, typename Other::properties_base_t>)
@@ -1270,8 +1450,14 @@ struct properties_impl
     }
 };
 
-constexpr auto make_properties(is_tag_spec auto... specs) { return properties_impl<no_mixin, property<specs>...>{}; }
-constexpr auto make_properties(is_mixin_option auto mixin, is_tag_spec auto... specs) { return properties_impl<mixin, property<specs>...>{}; }
+constexpr auto make_properties(is_tag_spec auto... specs)
+{
+    return properties_impl<no_mixin, property<specs>...>{};
+}
+constexpr auto make_properties(is_mixin_option auto mixin, is_tag_spec auto... specs)
+{
+    return properties_impl<mixin, property<specs>...>{};
+}
 
 template <auto... Values>
 using properties = decltype(make_properties(Values...));
