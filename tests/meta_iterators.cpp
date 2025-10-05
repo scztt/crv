@@ -1,11 +1,18 @@
+// Project includes
 #include "digraph.hpp"
 #include "iterator_transformations.hpp"
 #include "meta_iterator.hpp"
+#include "util/Macros.h"
 
+// Third-party library includes
+THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/catch_test_macros.hpp>
+THIRD_PARTY_INCLUDES_END
 
+// Standard library includes
 #include <iostream>
 #include <sstream>
+#include <type_traits>
 #include <vector>
 
 using namespace digraph;
@@ -67,7 +74,9 @@ struct iterator_node
     size_t call_count      = 0;
     size_t increment_count = 0; // Track actual increments
 
-    explicit iterator_node(Lambda l) : lambda(std::move(l)) {}
+    explicit iterator_node(Lambda l) : lambda(std::move(l))
+    {
+    }
 
     void increment()
     {
@@ -95,11 +104,23 @@ struct iterator_node
     }
 
     // Required by Iterator concept - returns a simple stub
-    simd_vector<int, row_step * col_step> get() const { return simd_vector<int, row_step * col_step>(static_cast<int>(logical_row * row_step + logical_col * col_step)); }
+    simd_vector<int, row_step * col_step> get() const
+    {
+        return simd_vector<int, row_step * col_step>(static_cast<int>(logical_row * row_step + logical_col * col_step));
+    }
 
-    size_t get_call_count() const { return call_count; }
-    size_t get_increment_count() const { return increment_count; }
-    std::pair<size_t, size_t> get_position() const { return { logical_row * row_step, logical_col * col_step }; }
+    size_t get_call_count() const
+    {
+        return call_count;
+    }
+    size_t get_increment_count() const
+    {
+        return increment_count;
+    }
+    std::pair<size_t, size_t> get_position() const
+    {
+        return { logical_row * row_step, logical_col * col_step };
+    }
 };
 
 // ==============================================================================
@@ -320,7 +341,29 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
 
 TEST_CASE("Digraph node transformation", "[meta_iterator ][digraph][transform]")
 {
+    SECTION("Node id operations")
+    {
+        constexpr auto node_A = Node<42>{}; // Simple value
+        constexpr auto node_B = Node<100, node_A.id>{}; // Depends on A
 
+        constexpr auto deps = collect_dependent_nodes(node_B);
+
+        constexpr auto id = make_instance_id(cv<10>);
+        static_assert(is_empty_v<decltype(cv<10>)>);
+        static_assert(is_constant_value<decltype(id)>);
+
+        constexpr auto cv_node_A = make_node(cv<42>); // Simple value
+        constexpr auto cv_node_B = make_node(cv<100>, cv_node_A); // Depends on A
+
+        // constexpr auto cv_ids = make_id_tuple<2>(cv_node_A, cv_node_B);
+        // STATIC_REQUIRE(cv_ids.size() == 2);
+        // STATIC_REQUIRE(cv_ids[0] == cv_node_A.get().id);
+        // STATIC_REQUIRE(cv_ids[1] == cv_node_B.get().id);
+        // STATIC_REQUIRE(std::remove_cvref_t<decltype(cv_node_A.get())>::type_id == cv_node_A.get().id);
+        // STATIC_REQUIRE(std::remove_cvref_t<decltype(cv_node_B.get())>::type_id == cv_node_B.get().id);
+
+        constexpr auto cv_deps = collect_dependent_nodes(cv_node_B);
+    }
     SECTION("Node value extraction and transformation")
     {
         // Create digraph nodes with lambda values
@@ -333,15 +376,14 @@ TEST_CASE("Digraph node transformation", "[meta_iterator ][digraph][transform]")
         STATIC_REQUIRE(node_B.input_count == 1);
 
         // Test dependency collection
-        constexpr auto deps      = collect_dependent_nodes(node_B);
-        constexpr auto dep_count = std::tuple_size_v<decltype(deps)>;
+        constexpr auto g = make_graph(node_B);
 
-        STATIC_REQUIRE(dep_count == 2); // Should include both A and B
+        STATIC_REQUIRE(g.size() == 2); // Should include both A and B
 
         std::cout << "\nDigraph structure verified:\n";
         std::cout << "Node A value: " << node_A.value << "\n";
         std::cout << "Node B value: " << node_B.value << " (depends on A)\n";
-        std::cout << "Total dependencies: " << dep_count << "\n";
+        std::cout << "Total dependencies: " << g.size() << "\n";
     }
 }
 

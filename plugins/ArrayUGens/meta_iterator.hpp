@@ -1,12 +1,14 @@
 #pragma once
 
+// Project includes
+#include "basic_types.hpp" // For simd_block
+
+// Standard library includes
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <tuple>
 #include <utility>
-
-#include "basic_types.hpp" // For simd_block
 
 // ==============================================================================
 //                           META-ITERATOR DESIGN

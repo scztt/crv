@@ -11,7 +11,7 @@ set(project_name "ArrayUGens")
 set(CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake_modules ${CMAKE_MODULE_PATH})
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF) # ⬅ disables gnu++23, uses c++23 instead
+set(CMAKE_CXX_EXTENSIONS ON) # ⬅ disables gnu++23, uses c++23 instead
 add_compile_definitions(_LIBCPP_ENABLE_EXPERIMENTAL)
 ####################################################################################################
 
@@ -23,6 +23,14 @@ FetchContent_Declare(
   GIT_TAG        v3.8.1 # Change to latest stable tag if needed
 )
 FetchContent_MakeAvailable(Catch2)
+
+# FetchContent_Declare(
+#   Boost
+#   GIT_REPOSITORY https://github.com/boostorg/boost.git
+#   GIT_TAG boost-1.88.0
+#   GIT_SHALLOW TRUE
+# )
+# FetchContent_MakeAvailable(Boost)
 
 ####################################################################################################
 # load modules
@@ -74,20 +82,22 @@ if (NOVA_SIMD)
 	include_directories(${SC_PATH}/external_libraries/nova-simd)
 endif()
 
-# Check for Clang
+# Check for Clang - only add optimization in Release builds
 if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(STATUS "Using Clang, enabling optimization remarks")
 
-    # Append flags for optimization reports
-    add_compile_options(
-        -O2
-        -fsave-optimization-record
-        -fdiagnostics-show-option
-        # -Xclang -fdump-record-layouts
-    )
+    # Append flags for optimization reports only in Release/RelWithDebInfo
+    if(CMAKE_BUILD_TYPE MATCHES "Release|RelWithDebInfo")
+        add_compile_options(
+            -O3
+            -fsave-optimization-record
+            -fdiagnostics-show-option
+            # -Xclang -fdump-record-layouts
+        )
+    endif()
 endif()
 
-include_directories(${SC_PATH}/external_libraries/boost)
+# include_directories(${SC_PATH}/external_libraries/boost)
 
 ####################################################################################################
 # Begin target ArrayUGens
@@ -108,13 +118,13 @@ set(ArrayUGens_schelp_files
     plugins/ArrayUGens/ArrayUGens.schelp
 )
 
-sc_add_server_plugin(
-    "ArrayUGens/ArrayUGens" # desination directory
-    "ArrayUGens" # target name
-    "${ArrayUGens_cpp_files}"
-    "${ArrayUGens_sc_files}"
-    "${ArrayUGens_schelp_files}"
-)
+# sc_add_server_plugin(
+#     "ArrayUGens/ArrayUGens" # desination directory
+#     "ArrayUGens" # target name
+#     "${ArrayUGens_cpp_files}"
+#     "${ArrayUGens_sc_files}"
+#     "${ArrayUGens_schelp_files}"
+# )
 
 # add_executable(
 #     chatgpt_testing
@@ -122,23 +132,23 @@ sc_add_server_plugin(
 # )
 
 # set_target_properties(ArrayUGens_scsynth PROPERTIES COMPILE_FLAGS "-march=native" )
-set_property(TARGET ArrayUGens_scsynth PROPERTY CXX_STANDARD 26)
+# set_property(TARGET ArrayUGens_scsynth PROPERTY CXX_STANDARD 26)
 # set_target_properties(ArrayUGens_supernova PROPERTIES COMPILE_FLAGS "-march=native" CXX_STANDARD 20)
-set_property(TARGET ArrayUGens_supernova PROPERTY CXX_STANDARD 26)
+# set_property(TARGET ArrayUGens_supernova PROPERTY CXX_STANDARD 26)
 
 ####################################################################################################
 ## KFR
 set(ENABLE_TESTS OFF)
 add_subdirectory("third_party/kfr")
-target_link_libraries(ArrayUGens_scsynth PUBLIC kfr)
-target_link_libraries(ArrayUGens_supernova PUBLIC kfr)
+# target_link_libraries(ArrayUGens_scsynth PUBLIC kfr Boost::pfr)
+# target_link_libraries(ArrayUGens_supernova PUBLIC kfr Boost::pfr)
 
-####################################################################################################
-## PFR
-set(ENABLE_TESTS OFF)
-add_subdirectory("third_party/pfr")
-target_link_libraries(ArrayUGens_scsynth PUBLIC boost_pfr)
-target_link_libraries(ArrayUGens_supernova PUBLIC boost_pfr)
+# ####################################################################################################
+# ## PFR
+# set(ENABLE_TESTS OFF)
+# add_subdirectory("third_party/pfr")
+# target_link_libraries(ArrayUGens_scsynth PUBLIC boost_pfr)
+# target_link_libraries(ArrayUGens_supernova PUBLIC boost_pfr)
 
 
 ####################################################################################################
@@ -146,17 +156,37 @@ target_link_libraries(ArrayUGens_supernova PUBLIC boost_pfr)
 # add_subdirectory("third_party/petra")
 # target_link_libraries(ArrayUGens_scsynth PUBLIC petra)
 # target_link_libraries(ArrayUGens_supernova PUBLIC petra)
-target_include_directories(ArrayUGens_scsynth PUBLIC "plugins/ArrayUGens" "third_party/petra/include")
-target_include_directories(ArrayUGens_supernova PUBLIC "plugins/ArrayUGens" "third_party/petra/include")
+# target_include_directories(ArrayUGens_scsynth PUBLIC "plugins/ArrayUGens" "third_party/petra/include")
+# target_include_directories(ArrayUGens_supernova PUBLIC "plugins/ArrayUGens" "third_party/petra/include")
 
 # End target ArrayUGens
 ####################################################################################################
 
-add_executable(tests plugins/ArrayUGens/tests.cpp)
-
-target_link_libraries(tests PUBLIC kfr PRIVATE Catch2::Catch2WithMain)
-target_compile_options(
+# Unified test executable with working test categories
+add_executable(
     tests 
+    tests/digraph.cpp
+    tests/graph_system.cpp
+    tests/meta_iterators.cpp
+    plugins/ArrayUGens/iterator_transformations.hpp
+    )
+
+# Performance benchmarks (separate executable for optimization)
+add_executable(
+    benchmarks
+    tests/performance_benchmarks.cpp
+    )
+
+# Configure test executable
+target_link_libraries(tests PUBLIC kfr PRIVATE Catch2::Catch2WithMain)
+target_include_directories(tests PRIVATE plugins/ArrayUGens)
+
+# Configure benchmarks executable  
+target_link_libraries(benchmarks PUBLIC kfr PRIVATE Catch2::Catch2WithMain)
+target_include_directories(benchmarks PRIVATE plugins/ArrayUGens)
+target_compile_definitions(benchmarks PRIVATE ENABLE_BENCHMARKS)
+target_compile_options(
+    benchmarks 
     PRIVATE
     -O3
     -ffast-math
@@ -164,7 +194,15 @@ target_compile_options(
     -fslp-vectorize
     -funroll-loops
     -march=native
+    -Wall 
+    -Wextra 
 )
+
+# Ensure debug builds have proper debug info and no optimization for tests
+if(CMAKE_BUILD_TYPE MATCHES "Debug")
+    target_compile_options(tests PRIVATE -g -O0 -fno-omit-frame-pointer)
+    target_compile_options(benchmarks PRIVATE -g -O0 -fno-omit-frame-pointer)
+endif()
 # include(CTest)
 # include(Catch)
 # catch_discover_tests(tests)

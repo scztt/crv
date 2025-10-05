@@ -719,10 +719,17 @@ struct constant_value : mixins<Storage, constant_value<Storage, Value, Options>,
     {
         return const_value;
     }
+
+    static constexpr auto get_instance()
+    {
+        return constant_value<Storage, Value, Options>{};
+    }
+
     constexpr auto untagged() const
     {
         return constant_value<Storage, Value, Options.untagged()>{};
     }
+
     constexpr operator value_t() const
     {
         return get();
@@ -753,17 +760,34 @@ struct __nttp_probe
         };                                                                                                                                                                                                                                                                                                 \
     })
 
+#define VALID_AS_TEMPLATE_ARGUMENT(var)                                                                                                                                                                                                                                                                    \
+    (requires {                                                                                                                                                                                                                                                                                            \
+        []<auto V = (var)>()                                                                                                                                                                                                                                                                               \
+        {                                                                                                                                                                                                                                                                                                  \
+        };                                                                                                                                                                                                                                                                                                 \
+    })
+
+template <typename... ConcreteTypes>
+struct typed_invoke
+{
+    template <typename F>
+    static constexpr auto call(F&& f, ConcreteTypes... args)
+    {
+        return f(args...);
+    }
+};
+
 template <auto Func>
 template <typename... Args>
 constexpr auto apply_wrapper<Func>::operator()(Args const&... args) const
 {
-    using result_type = std::remove_cvref_t<decltype(Func(unwrap_value(args)...))>;
+    using result_type = std::remove_cvref_t<decltype(typed_invoke<unwrapped_type<Args>...>::call(func, unwrap_value(args)...))>;
 
     // @TODO lets make some rigorous tests for this, beacuse the behavior is subtle....
     if constexpr (CAN_MATERIALIZE_CALL(Func, unwrap_value(args)...))
     {
         // All arguments are constant - evaluate at compile time
-        constexpr auto result = Func(unwrap_value(args)...);
+        constexpr auto result = typed_invoke<unwrapped_type<Args>...>::call(func, unwrap_value(args)...);
         if constexpr (is_constant_value<decltype(result)>)
         {
             return result;
@@ -776,7 +800,7 @@ constexpr auto apply_wrapper<Func>::operator()(Args const&... args) const
     else if constexpr ((maybe_constant_value<Args> || ...))
     {
         // At least one argument is a c_value, so we want to return a c_value
-        const auto result = Func(unwrap_value(args)...);
+        const auto result = typed_invoke<unwrapped_type<Args>...>::call(func, unwrap_value(args)...);
         return runtime_value<result_type>{ unwrap_value(result) };
     }
     else

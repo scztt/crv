@@ -1,28 +1,29 @@
 #pragma once
 
+// Project includes
 #include "basic_types.hpp"
 #include "compile_time_values.hpp"
 #include "hoist.hpp"
+#include "strided_load.hpp"
 #include "type_tools.hpp"
 #include "util/Macros.h"
 #include "utility.hpp"
-#include <iostream>
-#include <sys/_pthread/_pthread_attr_t.h>
 
+// Third-party library includes
 THIRD_PARTY_INCLUDES_BEGIN
 #include <kfr/all.hpp>
 THIRD_PARTY_INCLUDES_END
 
+// Standard library includes
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
 #include <concepts>
+#include <iostream>
 #include <mdspan>
 #include <numeric>
 #include <tuple>
-
-#include "strided_load.hpp"
 #include <type_traits>
 #include <utility>
 

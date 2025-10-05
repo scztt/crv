@@ -88,4 +88,13 @@ constexpr auto filter_items(auto condition_func, auto first, auto... remaining)
     }
 }
 
-constexpr auto filter_items(auto func) { return std::make_tuple(); }
+constexpr auto filter_items(auto) { return std::make_tuple(); }
+
+template <typename T>
+constexpr bool is_empty_v = std::is_empty_v<std::remove_cvref_t<T>>;
+
+template <typename T>
+constexpr bool is_empty(T)
+{
+    return is_empty_v<T>;
+}
