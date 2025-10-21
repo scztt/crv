@@ -1,15 +1,12 @@
-// Project includes
-#include "digraph.hpp"
-#include "util/Macros.h"
+#include <digraph.hpp>
+#include <basic_types.hpp>
+#include <util/Macros.h>
 
-// Third-party library includes
 THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/catch_test_macros.hpp>
 THIRD_PARTY_INCLUDES_END
 
-// Standard library includes
-#include <map>
-#include <vector>
+#include <type_traits>
 
 using namespace digraph;
 
@@ -196,7 +193,7 @@ TEST_CASE("visit_flow with diamond graph", "[digraph][visitor]")
 ////////////////////////////////////////////////////////////
 // VISIT_NODE TESTS (PARALLEL GRAPHS)
 
-TEST_CASE("visit_node with two simple graphs", "[digraph][visitor]")
+TEST_CASE("visit_graph with two simple graphs", "[digraph][visitor]")
 {
     // Create two independent graphs
     constexpr auto A1 = make_node(cv<10>);
@@ -208,15 +205,15 @@ TEST_CASE("visit_node with two simple graphs", "[digraph][visitor]")
     // Visitor that adds values from both graphs
     auto add_visitor = [](auto... values)
     {
-        return (values + ...);
+        return (values + ... + 0);
     };
 
-    auto result = visit_node(add_visitor, graph1, graph2);
+    auto result = visit_graph(add_visitor, graph1, graph2);
 
-    REQUIRE(result.value == 30); // 10 + 20
+    REQUIRE(result.output() == 30); // 10 + 20
 }
 
-TEST_CASE("visit_node with matching graph structures", "[digraph][visitor]")
+TEST_CASE("visit_graph with matching graph structures", "[digraph][visitor]")
 {
     // Create two graphs with same structure
     constexpr auto A1 = make_node(cv<1>);
@@ -229,6 +226,7 @@ TEST_CASE("visit_node with matching graph structures", "[digraph][visitor]")
 
     constexpr auto graph1 = make_graph(C1);
     constexpr auto graph2 = make_graph(C2);
+    (void)graph1; // Used in commented test below
 
     // Visitor that multiplies corresponding nodes
     auto multiply_visitor = [](auto... values)
@@ -236,9 +234,9 @@ TEST_CASE("visit_node with matching graph structures", "[digraph][visitor]")
         return (values * ...);
     };
 
-    // This test is commented out because visit_node implementation
+    // This test is commented out because visit_graph implementation
     // seems incomplete for complex graphs
-    // auto result = visit_node(multiply_visitor, graph1, graph2);
+    // auto result = visit_graph(multiply_visitor, graph1, graph2);
     // REQUIRE(result.value == 90); // 3 * 30
 }
 
@@ -326,4 +324,53 @@ TEST_CASE("Complex graph with shared dependencies", "[digraph][complex]")
     // Shared node should be referenced twice
     constexpr auto shared_readers = count_readers_for_node(shared.id, output);
     STATIC_REQUIRE(shared_readers == 2);
+}
+
+TEST_CASE("Graph with input values")
+{
+
+    constexpr auto input_1 = make_node(input_token<0>{});
+    constexpr auto input_2 = make_node(input_token<1>{});
+    constexpr auto output  = make_node(
+        cv_func<[](float a, float b)
+                 {
+                    return a * b;
+                 }>,
+        input_1,
+        input_2);
+    constexpr auto graph = make_graph(output);
+
+    const float a           = 3.0f;
+    const float b           = 4.0f;
+    const auto graph_inputs = std::make_tuple(std::ref(a), std::ref(b));
+
+    static_assert(graph.size() == 3);
+
+    auto result = visit_flow(
+        [&](auto value, auto... inputs) -> float
+        {
+            if constexpr (sizeof...(inputs) == 0)
+            {
+                // Leaf node
+                if constexpr (is_input_token<decltype(value)>)
+                {
+                    return std::get<decltype(value)::index>(graph_inputs);
+                }
+                else
+                {
+                    return static_cast<float>(value);
+                }
+            }
+            else if constexpr (std::is_invocable_v<decltype(value), decltype(inputs)...>)
+            {
+                return value(inputs...);
+            }
+            else
+            {
+                return static_cast<float>(value);
+            }
+        },
+        graph);
+
+    REQUIRE(result == a * b);
 }

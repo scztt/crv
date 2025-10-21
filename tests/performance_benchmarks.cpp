@@ -1,15 +1,12 @@
-// Project includes
-#include "graph_processing.hpp"
-#include "meta_iterator.hpp"
-#include "util/Macros.h"
+#include <graph_processing.hpp>
+#include <meta_iterator.hpp>
+#include <util/Macros.h>
 
-// Third-party library includes
 THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_test_macros.hpp>
 THIRD_PARTY_INCLUDES_END
 
-// Standard library includes
 #include <array>
 #include <cstdint>
 #include <numeric>
@@ -29,11 +26,19 @@ struct value_iterator
     int value;
 
     // Initialize with a starting value
-    value_iterator(int start_value = 0) : value(start_value) {}
+    value_iterator(int start_value = 0) : value(start_value)
+    {
+    }
 
-    void increment() { value = (value + 1) % 1000000; }
-    
-    int get() const { return value; }
+    void prepare_next()
+    {
+        value = (value + 1) % 1000000;
+    }
+
+    int get() const
+    {
+        return value;
+    }
 };
 
 // ==============================================================================
@@ -41,75 +46,75 @@ struct value_iterator
 // ==============================================================================
 
 // CASE 1: Perfect alignment - should generate single ldr q0, [x0]
-extern "C" __attribute__((noinline)) simd_block<float, 1, 4, Axis::Col> test_perfect_aligned(const float* ptr)
+extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_perfect_aligned(const float* ptr)
 {
     ASM_MARKER("test_perfect_aligned");
     auto block = block_memory<float>::make(ptr, cv<0>, cv<4>, cv<4>, cv<4>, cv<1>);
-    return block.load_simd<1, 4>(cv<0>, cv<0>);
+    return block.load_simd<1, 4>(cv<0u>, cv<0u>);
 }
 
 // CASE 2: Known unaligned by 4 bytes - should generate efficient unaligned load
-extern "C" __attribute__((noinline)) simd_block<float, 1, 4, Axis::Col> test_unaligned_by_4(const float* ptr)
+extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_unaligned_by_4(const float* ptr)
 {
     ASM_MARKER("test_unaligned_by_4");
     auto block = block_memory<float>::make(ptr, cv<4>, cv<4>, cv<4>, cv<4>, cv<1>);
-    return block.load_simd<1, 4>(cv<0>, cv<0>);
+    return block.load_simd<1, 4>(cv<0u>, cv<0u>);
 }
 
 // CASE 3: Known unaligned by 8 bytes - still compile-time known
-extern "C" __attribute__((noinline)) simd_block<float, 1, 4, Axis::Col> test_unaligned_by_8(const float* ptr)
+extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_unaligned_by_8(const float* ptr)
 {
     ASM_MARKER("test_unaligned_by_8");
     auto block = block_memory<float>::make(ptr, cv<8>, cv<4>, cv<4>, cv<4>, cv<1>);
-    return block.load_simd<1, 4>(cv<0>, cv<0>);
+    return block.load_simd<1, 4>(cv<0u>, cv<0u>);
 }
 
 // CASE 4: Strided load with perfect alignment
-extern "C" __attribute__((noinline)) simd_block<float, 1, 4, Axis::Col> test_strided_aligned(const float* ptr)
+extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_strided_aligned(const float* ptr)
 {
     ASM_MARKER("test_strided_aligned");
     auto block = block_memory<float>::make(ptr, cv<0>, cv<4>, cv<4>, cv<4>, cv<2>);
-    return block.load_simd<1, 4>(cv<0>, cv<0>);
+    return block.load_simd<1, 4>(cv<0u>, cv<0u>);
 }
 
 // CASE 5: Row broadcast (stride=0) - should generate dup v0.4s, w8
-extern "C" __attribute__((noinline)) simd_block<float, 4, 1, Axis::Col> test_row_broadcast(const float* ptr)
+extern "C" __attribute__((noinline)) simd_block<float, 4, 1, axis::col> test_row_broadcast(const float* ptr)
 {
     ASM_MARKER("test_row_broadcast");
     auto block = block_memory<float>::make(ptr, cv<0>, cv<4>, cv<4>, cv<0>, cv<1>);
-    return block.load_simd<4, 1>(cv<0>, cv<0>);
+    return block.load_simd<4, 1>(cv<0u>, cv<0u>);
 }
 
 // CASE 6: Column broadcast (stride=0) - broadcast down a column
-extern "C" __attribute__((noinline)) simd_block<float, 1, 4, Axis::Col> test_col_broadcast(const float* ptr)
+extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_col_broadcast(const float* ptr)
 {
     ASM_MARKER("test_col_broadcast");
     auto block = block_memory<float>::make(ptr, cv<0>, cv<4>, cv<4>, cv<4>, cv<0>);
-    return block.load_simd<1, 4>(cv<0>, cv<0>);
+    return block.load_simd<1, 4>(cv<0u>, cv<0u>);
 }
 
 // CASE 7: 2x2 block operations
-extern "C" __attribute__((noinline)) simd_block<float, 2, 2, Axis::Col> test_2x2_broadcast(const float* ptr)
+extern "C" __attribute__((noinline)) simd_block<float, 2, 2, axis::col> test_2x2_broadcast(const float* ptr)
 {
     ASM_MARKER("test_2x2_broadcast");
     auto block = block_memory<float>::make(ptr, cv<0>, cv<4>, cv<4>, cv<0>, cv<0>);
-    return block.load_simd<2, 2>(cv<0>, cv<0>);
+    return block.load_simd<2, 2>(cv<0u>, cv<0u>);
 }
 
 // CASE 8: Runtime alignment - forces runtime checks
-extern "C" __attribute__((noinline)) simd_block<float, 1, 4, Axis::Col> test_runtime_alignment(const float* ptr, size_t alignment)
+extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_runtime_alignment(const float* ptr, size_t alignment)
 {
     ASM_MARKER("test_runtime_alignment");
     auto block = block_memory<float>::make(ptr, alignment, cv<4>, cv<4>, cv<4>, cv<1>);
-    return block.load_simd<1, 4>(cv<0>, cv<0>);
+    return block.load_simd<1, 4>(cv<0u>, cv<0u>);
 }
 
 // CASE 9: Larger vectors
-extern "C" __attribute__((noinline)) simd_block<float, 1, 8, Axis::Col> test_8_element_aligned(const float* ptr)
+extern "C" __attribute__((noinline)) simd_block<float, 1, 8, axis::col> test_8_element_aligned(const float* ptr)
 {
     ASM_MARKER("test_8_element_aligned");
     auto block = block_memory<float>::make(ptr, cv<0>, cv<4>, cv<8>, cv<8>, cv<1>);
-    return block.load_simd<1, 8>(cv<0>, cv<0>);
+    return block.load_simd<1, 8>(cv<0u>, cv<0u>);
 }
 
 TEST_CASE("Code Generation Analysis", "[performance][codegen]")
@@ -173,7 +178,7 @@ TEST_CASE("SIMD Performance Benchmarks", "[performance][simd]")
 
 TEST_CASE("Meta-Iterator Performance", "[performance][meta_iterator]")
 {
-    constexpr size_t BUFFER_SIZE = 1024;
+    constexpr size_t BUFFER_SIZE = 1024u;
     alignas(32) std::array<float, BUFFER_SIZE> input_buffer;
     alignas(32) std::array<float, BUFFER_SIZE> output_buffer;
 
@@ -212,7 +217,7 @@ TEST_CASE("Meta-Iterator Performance", "[performance][meta_iterator]")
                 {
                     meta.step(row, col);
                     int idx = meta.template get<0>().get() % (BUFFER_SIZE - 3);
-                    sum += input_buffer[idx] + input_buffer[idx+1] + input_buffer[idx+2] + input_buffer[idx+3];
+                    sum += input_buffer[idx] + input_buffer[idx + 1] + input_buffer[idx + 2] + input_buffer[idx + 3];
                 }
             }
             return sum;

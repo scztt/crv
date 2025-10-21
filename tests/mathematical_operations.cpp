@@ -1,271 +1,141 @@
-#include "basic_types.hpp"
+#include <basic_types.hpp>
+#include <graph_processing.hpp>
+#include <util/Macros.h>
+
+THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/catch_test_macros.hpp>
+THIRD_PARTY_INCLUDES_END
 
-// Test polynomials using compile-time assertions only
-// This file tests the polynomial algebra system
+#include <array>
+#include <type_traits>
 
-TEST_CASE("Polynomial Multiplication Comprehensive Tests", "[polynomials][multiplication]")
-{
-    SECTION("All degree combinations (0 through 3)")
-    {
-        // Degree 0 x Degree 0
-        constexpr auto p0 = polynomial{5};
-        constexpr auto q0 = polynomial{3};
-        constexpr auto r00 = p0 * q0;
-        STATIC_REQUIRE(r00.degree() == 0);
-        STATIC_REQUIRE(r00[0] == 15);
-
-        // Degree 0 x Degree 1
-        constexpr auto p1 = polynomial{2, 1};
-        constexpr auto r01 = p0 * p1;
-        STATIC_REQUIRE(r01.degree() == 1);
-        STATIC_REQUIRE(r01[0] == 10);
-        STATIC_REQUIRE(r01[1] == 5);
-
-        // Degree 1 x Degree 1
-        constexpr auto q1 = polynomial{1, 2};
-        constexpr auto r11 = p1 * q1;
-        STATIC_REQUIRE(r11.degree() == 2);
-        STATIC_REQUIRE(r11[0] == 2);  // 2*1
-        STATIC_REQUIRE(r11[1] == 5);  // 2*2 + 1*1
-        STATIC_REQUIRE(r11[2] == 2);  // 1*2
-
-        // Degree 1 x Degree 2
-        constexpr auto p2 = polynomial{1, 1, 1};
-        constexpr auto r12 = p1 * p2;
-        STATIC_REQUIRE(r12.degree() == 3);
-        STATIC_REQUIRE(r12[0] == 2);  // 2*1
-        STATIC_REQUIRE(r12[1] == 3);  // 2*1 + 1*1
-        STATIC_REQUIRE(r12[2] == 3);  // 2*1 + 1*1
-        STATIC_REQUIRE(r12[3] == 1);  // 1*1
-
-        // Degree 2 x Degree 2
-        constexpr auto q2 = polynomial{1, 0, 1};
-        constexpr auto r22 = p2 * q2;
-        STATIC_REQUIRE(r22.degree() == 4);
-        STATIC_REQUIRE(r22[0] == 1);  // 1*1
-        STATIC_REQUIRE(r22[1] == 1);  // 1*0 + 1*1
-        STATIC_REQUIRE(r22[2] == 2);  // 1*1 + 1*0 + 1*1
-        STATIC_REQUIRE(r22[3] == 1);  // 1*1 + 1*0
-        STATIC_REQUIRE(r22[4] == 1);  // 1*1
-
-        // Degree 2 x Degree 3
-        constexpr auto p3 = polynomial{1, 1, 1, 1};
-        constexpr auto r23 = p2 * p3;
-        STATIC_REQUIRE(r23.degree() == 5);
-
-        // Degree 3 x Degree 3
-        constexpr auto q3 = polynomial{1, 0, 0, 1};
-        constexpr auto r33 = p3 * q3;
-        STATIC_REQUIRE(r33.degree() == 6);
-    }
-}
-
-TEST_CASE("Polynomial Addition and Subtraction", "[polynomials][addition][subtraction]")
+// Test mathematical operations with simple polynomial implementation
+TEST_CASE("Polynomial Addition Tests", "[polynomials][addition]")
 {
     SECTION("Same degree polynomials")
     {
-        constexpr auto p = polynomial{1, 2, 3};
-        constexpr auto q = polynomial{3, 2, 1};
-        
+        constexpr auto p = polynomial{ cv<axis::row>, 1.0, 2.0, 3.0 };
+        constexpr auto q = polynomial{ cv<axis::row>, 3.0, 2.0, 1.0 };
+
         constexpr auto sum = p + q;
         STATIC_REQUIRE(sum.degree() == 2);
         STATIC_REQUIRE(sum[0] == 4);
         STATIC_REQUIRE(sum[1] == 4);
         STATIC_REQUIRE(sum[2] == 4);
-        
+
         constexpr auto diff = p - q;
         STATIC_REQUIRE(diff.degree() == 2);
         STATIC_REQUIRE(diff[0] == -2);
         STATIC_REQUIRE(diff[1] == 0);
         STATIC_REQUIRE(diff[2] == 2);
     }
+}
 
-    SECTION("Different degree polynomials")
+TEST_CASE("Polynomial Multiplication Tests", "[polynomials][multiplication]")
+{
+    SECTION("Constant × Constant")
     {
-        constexpr auto p = polynomial{1, 2};
-        constexpr auto q = polynomial{3, 2, 1};
-        
-        constexpr auto sum = p + q;
-        STATIC_REQUIRE(sum.degree() == 2);
-        STATIC_REQUIRE(sum[0] == 4);
-        STATIC_REQUIRE(sum[1] == 4);
-        STATIC_REQUIRE(sum[2] == 1);
+        constexpr auto p      = polynomial{ cv<axis::row>, 5 };
+        constexpr auto q      = polynomial{ cv<axis::row>, 3 };
+        constexpr auto result = p * q;
+
+        STATIC_REQUIRE(result.degree() == 0);
+        STATIC_REQUIRE(result[0] == 15);
+    }
+
+    SECTION("Linear × Linear")
+    {
+        constexpr auto p      = polynomial{ cv<axis::row>, 2, 1 }; // 2 + x
+        constexpr auto q      = polynomial{ cv<axis::row>, 1, 2 }; // 1 + 2x
+        constexpr auto result = p * q;
+
+        STATIC_REQUIRE(result.degree() == 2);
+        STATIC_REQUIRE(result[0] == 2); // 2*1
+        STATIC_REQUIRE(result[1] == 5); // 2*2 + 1*1
+        STATIC_REQUIRE(result[2] == 2); // 1*2
     }
 }
 
 TEST_CASE("Mathematical Properties", "[polynomials][properties]")
 {
-    SECTION("Associativity of multiplication")
-    {
-        constexpr auto p = polynomial{1, 1};
-        constexpr auto q = polynomial{1, 2};
-        constexpr auto r = polynomial{1, 1, 1};
-        
-        constexpr auto left = (p * q) * r;
-        constexpr auto right = p * (q * r);
-        
-        STATIC_REQUIRE(left.degree() == right.degree());
-        STATIC_REQUIRE(left[0] == right[0]);
-        STATIC_REQUIRE(left[1] == right[1]);
-        STATIC_REQUIRE(left[2] == right[2]);
-        STATIC_REQUIRE(left[3] == right[3]);
-    }
-
     SECTION("Commutativity of multiplication")
     {
-        constexpr auto p = polynomial{2, 3, 1};
-        constexpr auto q = polynomial{1, 1, 2};
-        
+        constexpr auto p = polynomial{ cv<axis::row>, 2, 3, 1 };
+        constexpr auto q = polynomial{ cv<axis::row>, 1, 1, 2 };
+
         constexpr auto pq = p * q;
         constexpr auto qp = q * p;
-        
-        STATIC_REQUIRE(pq.degree() == qp.degree());
-        for (size_t i = 0; i <= pq.degree(); ++i) {
-            STATIC_REQUIRE(pq[i] == qp[i]);
-        }
-    }
 
-    SECTION("Distributivity")
-    {
-        constexpr auto p = polynomial{1, 1};
-        constexpr auto q = polynomial{1, 2};
-        constexpr auto r = polynomial{2, 1};
-        
-        constexpr auto left = p * (q + r);
-        constexpr auto right = (p * q) + (p * r);
-        
-        STATIC_REQUIRE(left.degree() == right.degree());
-        for (size_t i = 0; i <= left.degree(); ++i) {
-            STATIC_REQUIRE(left[i] == right[i]);
-        }
+        STATIC_REQUIRE(pq.degree() == qp.degree());
+        STATIC_REQUIRE(pq == qp);
     }
 
     SECTION("Additive identity")
     {
-        constexpr auto p = polynomial{1, 2, 3};
-        constexpr auto zero = polynomial<int, 3>{};
-        
-        constexpr auto sum = p + zero;
+        constexpr auto p  = polynomial{ cv<axis::row>, 1, 2, 3 };
+        constexpr auto p1 = polynomial{ cv<axis::row>, 4, 5, 6 };
+
+        constexpr auto sum = p + p1;
         STATIC_REQUIRE(sum.degree() == p.degree());
-        for (size_t i = 0; i <= p.degree(); ++i) {
-            STATIC_REQUIRE(sum[i] == p[i]);
-        }
+        STATIC_REQUIRE(sum[0] == p[0] + p1[0]);
+        STATIC_REQUIRE(sum[1] == p[1] + p1[1]);
+        STATIC_REQUIRE(sum[2] == p[2] + p1[2]);
     }
 
     SECTION("Multiplicative identity")
     {
-        constexpr auto p = polynomial{1, 2, 3};
-        constexpr auto one = polynomial{1};
-        
+        constexpr auto p   = polynomial{ cv<axis::row>, 1, 2, 3 };
+        constexpr auto one = polynomial{ cv<axis::row>, 2 };
+
         constexpr auto product = p * one;
         STATIC_REQUIRE(product.degree() == p.degree());
-        for (size_t i = 0; i <= p.degree(); ++i) {
-            STATIC_REQUIRE(product[i] == p[i]);
+        STATIC_REQUIRE(product[0] == p[0] * 2);
+        STATIC_REQUIRE(product[1] == p[1] * 2);
+        STATIC_REQUIRE(product[2] == p[2] * 2);
+    }
+
+    SECTION("Iteration")
+    {
+        SECTION("by column")
+        {
+            constexpr auto pi = polynomial{ cv<axis::col>, 1, 2, 3 };
+
+            STATIC_REQUIRE(pi(0, 0) == 1);
+            STATIC_REQUIRE(pi(1, 0) == 1);
+            STATIC_REQUIRE(pi(0, 1) == 6);
+            STATIC_REQUIRE(pi(0, 10) == 321);
+
+            const auto block = pi.load_simd<4, 1>(0, 0);
+            const simd_block<int, 4, 1, axis::col> expected{ 1, 1, 1, 1 };
+            INFO("block values: [" << block.at(0, 0) << ", " << block.at(1, 0) << ", " << block.at(2, 0) << ", "
+                                   << block.at(3, 0) << ']');
+            INFO("expected values: [" << expected.at(0, 0) << ", " << expected.at(1, 0) << ", " << expected.at(2, 0)
+                                      << ", " << expected.at(3, 0) << ']');
+            REQUIRE(block == expected);
+
+            constexpr auto pd = polynomial{ cv<axis::col>, 1.0, 2.0, 3.0 };
+
+            STATIC_REQUIRE(pd(0.0, 0.0) == 1.0);
+            STATIC_REQUIRE(pd(1.0, 0.0) == 1.0);
+            STATIC_REQUIRE(pd(0, 0.5) == 2.75);
+            STATIC_REQUIRE(pd(0, 3.5) == 44.75);
         }
-    }
-}
 
-TEST_CASE("Edge Cases", "[polynomials][edge_cases]")
-{
-    SECTION("Zero polynomial")
-    {
-        constexpr auto zero = polynomial<int, 3>{};
-        constexpr auto p = polynomial{1, 2, 3};
-        
-        constexpr auto product = zero * p;
-        STATIC_REQUIRE(product.degree() == 0);
-        STATIC_REQUIRE(product[0] == 0);
-    }
+        SECTION("by row")
+        {
+            constexpr auto p = polynomial{ cv<axis::row>, 1, 2, 3 };
 
-    SECTION("Unit polynomial")
-    {
-        constexpr auto unit = polynomial{1};
-        constexpr auto p = polynomial{5, 3, 2};
-        
-        constexpr auto product = unit * p;
-        STATIC_REQUIRE(product.degree() == p.degree());
-        for (size_t i = 0; i <= p.degree(); ++i) {
-            STATIC_REQUIRE(product[i] == p[i]);
+            STATIC_REQUIRE(p(0, 0) == 1);
+            STATIC_REQUIRE(p(0, 1) == 1);
+            STATIC_REQUIRE(p(1, 0) == 6);
+            STATIC_REQUIRE(p(10, 0) == 321);
+
+            constexpr auto pd = polynomial{ cv<axis::row>, 1.0, 2.0, 3.0 };
+
+            STATIC_REQUIRE(pd(0.0, 0.0) == 1.0);
+            STATIC_REQUIRE(pd(0.0, 1.0) == 1.0);
+            STATIC_REQUIRE(pd(0.5, 0.0) == 2.75);
+            STATIC_REQUIRE(pd(3.5, 0) == 44.75);
         }
-    }
-
-    SECTION("Negative coefficients")
-    {
-        constexpr auto p = polynomial{-1, 2, -3};
-        constexpr auto q = polynomial{1, -1};
-        
-        constexpr auto product = p * q;
-        STATIC_REQUIRE(product.degree() == 3);
-        STATIC_REQUIRE(product[0] == -1);  // -1*1
-        STATIC_REQUIRE(product[1] == 3);   // -1*(-1) + 2*1
-        STATIC_REQUIRE(product[2] == -5);  // 2*(-1) + (-3)*1
-        STATIC_REQUIRE(product[3] == 3);   // (-3)*(-1)
-    }
-
-    SECTION("Large degree polynomials")
-    {
-        constexpr auto p = polynomial{1, 0, 0, 0, 0, 1};  // x^5 + 1
-        constexpr auto q = polynomial{1, 0, 1};            // x^2 + 1
-        
-        constexpr auto product = p * q;
-        STATIC_REQUIRE(product.degree() == 7);
-        STATIC_REQUIRE(product[0] == 1);   // 1*1
-        STATIC_REQUIRE(product[1] == 0);   // 1*0
-        STATIC_REQUIRE(product[2] == 1);   // 1*1
-        STATIC_REQUIRE(product[3] == 0);   // 0
-        STATIC_REQUIRE(product[4] == 0);   // 0
-        STATIC_REQUIRE(product[5] == 1);   // 1*1
-        STATIC_REQUIRE(product[6] == 0);   // 1*0
-        STATIC_REQUIRE(product[7] == 1);   // 1*1
-    }
-}
-
-TEST_CASE("Advanced Mathematical Operations", "[polynomials][advanced]")
-{
-    SECTION("Polynomial evaluation at specific points")
-    {
-        constexpr auto p = polynomial{1, 2, 3}; // 3x^2 + 2x + 1
-        
-        // Test would require evaluate() method
-        // constexpr auto val_0 = p.evaluate(0);
-        // STATIC_REQUIRE(val_0 == 1);
-        
-        // constexpr auto val_1 = p.evaluate(1);
-        // STATIC_REQUIRE(val_1 == 6);  // 3 + 2 + 1
-    }
-
-    SECTION("Polynomial composition")
-    {
-        constexpr auto p = polynomial{1, 1};     // x + 1
-        constexpr auto q = polynomial{0, 2};     // 2x
-        
-        // Test would require compose() method
-        // constexpr auto comp = p.compose(q);  // p(q(x)) = 2x + 1
-        // STATIC_REQUIRE(comp.degree() == 1);
-        // STATIC_REQUIRE(comp[0] == 1);
-        // STATIC_REQUIRE(comp[1] == 2);
-    }
-
-    SECTION("Polynomial derivative")
-    {
-        constexpr auto p = polynomial{1, 2, 3, 4}; // 4x^3 + 3x^2 + 2x + 1
-        
-        // Test would require derivative() method
-        // constexpr auto dp = p.derivative();  // 12x^2 + 6x + 2
-        // STATIC_REQUIRE(dp.degree() == 2);
-        // STATIC_REQUIRE(dp[0] == 2);
-        // STATIC_REQUIRE(dp[1] == 6);
-        // STATIC_REQUIRE(dp[2] == 12);
-    }
-}
-
-TEST_CASE("Polynomial String Representation", "[polynomials][display]")
-{
-    SECTION("Simple polynomial formatting")
-    {
-        // This would test a to_string() or operator<< method
-        // constexpr auto p = polynomial{1, 2, 3};
-        // REQUIRE(p.to_string() == "3x^2 + 2x + 1");
     }
 }

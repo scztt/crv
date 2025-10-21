@@ -45,12 +45,19 @@ struct FieldList
     _Pragma("GCC diagnostic ignored \"-Wdeprecated-declarations\"") \
     _Pragma("GCC diagnostic ignored \"-Wshadow\"") \
     _Pragma("GCC diagnostic ignored \"-Wold-style-cast\"") \
+    _Pragma("GCC diagnostic ignored \"-Wundef\"") \
+    _Pragma("GCC diagnostic ignored \"-Wswitch-default\"") \
+    _Pragma("GCC diagnostic ignored \"-Wformat-nonliteral\"") \
     _Pragma("clang diagnostic push") \
     _Pragma("clang diagnostic ignored \"-Wunused-parameter\"") \
     _Pragma("clang diagnostic ignored \"-Wunused-variable\"") \
     _Pragma("clang diagnostic ignored \"-Wconversion\"") \
     _Pragma("clang diagnostic ignored \"-Wdeprecated-declarations\"") \
-    _Pragma("clang diagnostic ignored \"-Wshadow\"")
+    _Pragma("clang diagnostic ignored \"-Wshadow\"") \
+    _Pragma("clang diagnostic ignored \"-Wundef\"") \
+    _Pragma("clang diagnostic ignored \"-Wswitch-default\"") \
+    _Pragma("clang diagnostic ignored \"-Wformat-nonliteral\"") \
+    _Pragma("clang diagnostic ignored \"-Wnan-infinity-disabled\"")
 
 #define THIRD_PARTY_INCLUDES_END \
     _Pragma("GCC diagnostic pop") \

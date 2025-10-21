@@ -1,0 +1,78 @@
+# .clang-tidy
+Checks: >
+  -*,
+  bugprone-*,
+  performance-*,
+  portability-*,
+  modernize-*,
+  readability-*,
+  cppcoreguidelines-*,
+  clang-analyzer-*,
+  misc-*,
+  hicpp-*,
+  -readability-magic-numbers,
+  -readability-identifier-length,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -modernize-use-trailing-return-type,
+  -bugprone-easily-swappable-parameters
+
+WarningsAsErrors: >
+  bugprone-*,
+  modernize-*,
+  performance-inefficient-string-concatenation
+
+HeaderFilterRegex: ".*"
+AnalyzeTemporaryDtors: true
+FormatStyle: none
+
+CheckOptions:
+  # Identifier naming (key part)
+  - { key: readability-identifier-naming.NamespaceCase, value: lower_case }
+  - { key: readability-identifier-naming.ClassCase, value: lower_case }
+  - { key: readability-identifier-naming.StructCase, value: lower_case }
+  - { key: readability-identifier-naming.TypeAliasCase, value: lower_case }
+  - { key: readability-identifier-naming.FunctionCase, value: lower_case }
+  - { key: readability-identifier-naming.VariableCase, value: lower_case }
+  - { key: readability-identifier-naming.MemberCase, value: lower_case }
+  - { key: readability-identifier-naming.PrivateMemberSuffix, value: "_" }
+  - { key: readability-identifier-naming.ProtectedMemberSuffix, value: "_" }
+  - { key: readability-identifier-naming.PublicMemberSuffix, value: "_" }
+  - { key: readability-identifier-naming.EnumCase, value: lower_case }
+  - { key: readability-identifier-naming.EnumConstantCase, value: lower_case }
+  - {
+      key: readability-identifier-naming.MacroDefinitionCase,
+      value: UPPER_CASE,
+    }
+
+  # Template parameters — type vs non-type
+  - {
+      key: readability-identifier-naming.TypeTemplateParameterCase,
+      value: lower_case,
+    }
+  - {
+      key: readability-identifier-naming.TypeTemplateParameterSuffix,
+      value: "_t",
+    }
+  - {
+      key: readability-identifier-naming.NonTypeTemplateParameterCase,
+      value: lower_case,
+    }
+  # keep NonTypeTemplateParameterSuffix unset (values look like ordinary vars)
+  - {
+      key: readability-identifier-naming.TemplateTemplateParameterCase,
+      value: lower_case,
+    }
+  - {
+      key: readability-identifier-naming.TemplateTemplateParameterSuffix,
+      value: "_t",
+    }
+
+  # Modernize preferences
+  - { key: modernize-use-using.UseAuto, value: "No" }
+  - { key: modernize-use-nullptr.NullMacros, value: "NULL" }
+  - {
+      key: cppcoreguidelines-avoid-magic-numbers.IgnoredIntegerValues,
+      value: "0,1,-1",
+    }

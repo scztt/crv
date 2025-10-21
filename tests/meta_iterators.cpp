@@ -1,15 +1,12 @@
-// Project includes
-#include "digraph.hpp"
-#include "iterator_transformations.hpp"
-#include "meta_iterator.hpp"
-#include "util/Macros.h"
+#include <digraph.hpp>
+#include <iterator_transformations.hpp>
+#include <meta_iterator.hpp>
+#include <util/Macros.h>
 
-// Third-party library includes
 THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/catch_test_macros.hpp>
 THIRD_PARTY_INCLUDES_END
 
-// Standard library includes
 #include <iostream>
 #include <sstream>
 #include <type_traits>
@@ -74,11 +71,11 @@ struct iterator_node
     size_t call_count      = 0;
     size_t increment_count = 0; // Track actual increments
 
-    explicit iterator_node(Lambda l) : lambda(std::move(l))
+    explicit iterator_node(auto, auto, Lambda l) : lambda(std::move(l))
     {
     }
 
-    void increment()
+    void prepare_next()
     {
         increment_count++;
         // Move to next position in our logical space
@@ -123,6 +120,9 @@ struct iterator_node
     }
 };
 
+template <is_constant_value Rows, is_constant_value Cols, typename Lambda>
+iterator_node(Rows, Cols, Lambda) -> iterator_node<Rows::const_value, Cols::const_value, Lambda>;
+
 // ==============================================================================
 //                           GRAPH DEFINITIONS
 // ==============================================================================
@@ -135,7 +135,7 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
     {
         std::cout << "\n=== 1x1 Step Pattern Test ===\n";
 
-        auto iter_1x1 = iterator_node<1, 1, decltype(print_lambda_1x1)>(print_lambda_1x1);
+        auto iter_1x1 = iterator_node{ cv<1>, cv<1>, print_lambda_1x1 };
         auto meta     = make_meta_iterator<1, 1>(std::move(iter_1x1));
 
         std::cout << "Every position should increment:\n";
@@ -158,7 +158,7 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
     {
         std::cout << "\n=== 1x4 Step Pattern Test ===\n";
 
-        auto iter_1x4 = iterator_node<1, 4, decltype(print_lambda_1x4)>(print_lambda_1x4);
+        auto iter_1x4 = iterator_node{ cv<1>, cv<4>, print_lambda_1x4 };
         auto meta     = make_meta_iterator<1, 1>(std::move(iter_1x4));
 
         std::cout << "Should increment only at columns 0, 4, 8, 12...:\n";
@@ -188,7 +188,7 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
     {
         std::cout << "\n=== 4x4 Step Pattern Test ===\n";
 
-        auto iter_4x4 = iterator_node<4, 4, decltype(print_lambda_4x4)>(print_lambda_4x4);
+        auto iter_4x4 = iterator_node{ cv<4>, cv<4>, print_lambda_4x4 };
         auto meta     = make_meta_iterator<1, 1>(std::move(iter_4x4));
 
         std::cout << "Should increment only at positions (0,0), (0,4), (0,8), (4,0), (4,4)...:\n";
@@ -217,10 +217,10 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
     {
         std::cout << "\n=== Mixed Step Patterns Test ===\n";
 
-        auto iter_1x1 = iterator_node<1, 1, decltype(print_lambda_1x1)>(print_lambda_1x1);
-        auto iter_2x2 = iterator_node<2, 2, decltype(print_lambda_2x2)>(print_lambda_2x2);
-        auto iter_2x3 = iterator_node<2, 3, decltype(print_lambda_2x3)>(print_lambda_2x3);
-        auto iter_3x2 = iterator_node<3, 2, decltype(print_lambda_3x2)>(print_lambda_3x2);
+        auto iter_1x1 = iterator_node{ cv<1>, cv<1>, print_lambda_1x1 };
+        auto iter_2x2 = iterator_node{ cv<2>, cv<2>, print_lambda_2x2 };
+        auto iter_2x3 = iterator_node{ cv<2>, cv<3>, print_lambda_2x3 };
+        auto iter_3x2 = iterator_node{ cv<3>, cv<2>, print_lambda_3x2 };
 
         auto meta = make_meta_iterator<1, 1>(std::move(iter_1x1), std::move(iter_2x2), std::move(iter_2x3), std::move(iter_3x2));
 
@@ -266,6 +266,9 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
                             case 3:
                                 meta.template get<3>().print();
                                 break;
+                            default:
+                                // Should not reach here with current test setup
+                                break;
                             }
                             prev_inc[i] = curr_inc[i];
                         }
@@ -293,9 +296,9 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
         std::cout << "\n=== Uniform Step Pattern Test ===\n";
 
         // Create multiple iterators with same step pattern
-        auto iter1 = iterator_node<2, 2, decltype(print_lambda_2x2)>(print_lambda_2x2);
-        auto iter2 = iterator_node<2, 2, decltype(print_lambda_1x1)>(print_lambda_1x1);
-        auto iter3 = iterator_node<2, 2, decltype(print_lambda_4x4)>(print_lambda_4x4);
+        auto iter1 = iterator_node{ cv<2>, cv<2>, print_lambda_2x2 };
+        auto iter2 = iterator_node{ cv<2>, cv<2>, print_lambda_1x1 };
+        auto iter3 = iterator_node{ cv<2>, cv<2>, print_lambda_4x4 };
 
         // Use uniform meta-iterator (should be super efficient)
         auto uniform_meta = make_uniform_meta_iterator<2, 2>(std::move(iter1), std::move(iter2), std::move(iter3));
@@ -346,7 +349,8 @@ TEST_CASE("Digraph node transformation", "[meta_iterator ][digraph][transform]")
         constexpr auto node_A = Node<42>{}; // Simple value
         constexpr auto node_B = Node<100, node_A.id>{}; // Depends on A
 
-        constexpr auto deps = collect_dependent_nodes(node_B);
+        // Test dependency collection (unused)
+        (void)collect_dependent_nodes(node_B);
 
         constexpr auto id = make_instance_id(cv<10>);
         static_assert(is_empty_v<decltype(cv<10>)>);
@@ -362,13 +366,14 @@ TEST_CASE("Digraph node transformation", "[meta_iterator ][digraph][transform]")
         // STATIC_REQUIRE(std::remove_cvref_t<decltype(cv_node_A.get())>::type_id == cv_node_A.get().id);
         // STATIC_REQUIRE(std::remove_cvref_t<decltype(cv_node_B.get())>::type_id == cv_node_B.get().id);
 
-        constexpr auto cv_deps = collect_dependent_nodes(cv_node_B);
+        // Test dependency collection (unused)
+        (void)collect_dependent_nodes(cv_node_B);
     }
     SECTION("Node value extraction and transformation")
     {
         // Create digraph nodes with lambda values
-        constexpr auto node_A = Node<42>{}; // Simple value
-        constexpr auto node_B = Node<100, node_A.id>{}; // Depends on A
+        constexpr auto node_A = make_node(cv<42>); // Simple value
+        constexpr auto node_B = make_node(cv<100>, node_A); // Depends on A
 
         // Verify basic graph structure
         STATIC_REQUIRE(node_A.value == 42);

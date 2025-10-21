@@ -1,10 +1,8 @@
 #pragma once
 
-#include "tuple_utils.hpp"
-#include "type_tools.hpp"
+#include <type_tools.hpp>
 
 #include <cassert>
-#include <future>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -514,18 +512,20 @@ struct math_ops_mixin
 
     constexpr auto operator*(auto const& other) const
     {
-        return apply_values<[](auto a, auto b)
-                            {
-                                return a * b;
-                            }>(this->get_class(), other);
+        return apply_values<
+            [](auto a, auto b) -> decltype(a * b)
+            {
+                return a * b;
+            }>(this->get_class(), other);
     }
 
     constexpr auto operator/(auto const& other) const
     {
-        return apply_values<[](auto a, auto b)
-                            {
-                                return a / b;
-                            }>(this->get_class(), other);
+        return apply_values<
+            [](auto a, auto b) -> decltype(a * b)
+            {
+                return a / b;
+            }>(this->get_class(), other);
     }
 
 private:
@@ -910,7 +910,7 @@ concept is_c_value = is_c_value_exact<std::remove_cv_t<T>>::value;
 // Tagged value assert - uses static_assert for constant_value<bool>, runtime assert for runtime_value<bool>
 template <bool Value, auto Options>
     requires(is_options<decltype(Options)>)
-constexpr void tagged_value_assert_impl(constant_value<bool, Value, Options> const&, const char* filename, size_t line, const char* message = "Static assertion failed")
+constexpr void tagged_value_assert_impl(constant_value<bool, Value, Options> const&, const char*, size_t, const char* = "Static assertion failed")
 {
     // "Static assertion failed: " + std::string(message) + " at " + std::string(filename) + ":" + std::to_string(line);
     static_assert(Value);
@@ -918,13 +918,13 @@ constexpr void tagged_value_assert_impl(constant_value<bool, Value, Options> con
 
 template <auto Options>
     requires(is_options<decltype(Options)>)
-constexpr void tagged_value_assert_impl(runtime_value<bool, Options> const& condition, const char* filename, size_t line, const char* message = "Runtime assertion failed")
+constexpr void tagged_value_assert_impl(runtime_value<bool, Options> const& condition, const char*, size_t, const char* = "Runtime assertion failed")
 {
     // std::cout << "Runtime assertion at " << filename << ":" << line << " - " << message << std::endl;
     assert(condition.get());
 }
 
-constexpr void tagged_value_assert_impl(bool condition, const char* filename, size_t line, const char* message = "Runtime assertion failed")
+constexpr void tagged_value_assert_impl(bool condition, const char*, size_t, const char* = "Runtime assertion failed")
 {
     // std::cout << "Runtime assertion at " << filename << ":" << line << " - " << message << std::endl;
     assert(condition);
@@ -937,12 +937,6 @@ template <auto V, auto Options = default_options>
 constexpr auto cv{ c_value<std::remove_cvref_t<decltype(V)>, V, Options>{} };
 
 constexpr auto callable_opts = options{ no_tag{}, cv<mixin_options::callable> };
-constexpr auto func =
-    cv<[](auto a, auto b)
-       {
-           return a * b;
-       },
-       callable_opts>;
 
 template <auto V, auto Options = default_options>
     requires(is_options<decltype(Options)>)
@@ -1096,15 +1090,15 @@ struct is_callable<callable_mixin<T>> : std::true_type
 
 inline void static_test_1()
 {
-    constexpr auto callable_opts = options{ no_tag{}, cv<mixin_options::callable> };
+    constexpr auto test_callable_opts = options{ no_tag{}, cv<mixin_options::callable> };
     constexpr auto func =
         cv<[](auto a, auto b)
            {
                return a * b;
            },
-           callable_opts>;
+           test_callable_opts>;
 
-    static_assert(callable_opts.has_option(mixin_options::callable), "Callable option should be set");
+    static_assert(test_callable_opts.has_option(mixin_options::callable), "Callable option should be set");
 
     constexpr auto func_result_const    = func(cv<3>, cv<4>); // Should be c_value<int, 12>
     constexpr auto func_result_nonconst = func(3, cv<4>); // Should be c_value<int, 12>
@@ -1188,7 +1182,6 @@ constexpr auto unwrap_const_value()
 
     if constexpr (has_const_values<Base>)
     {
-        using U = Base::const_values_t::template apply<Unwrapper>;
         return Base::const_values;
     }
     else if constexpr (is_constant_value<Base>)

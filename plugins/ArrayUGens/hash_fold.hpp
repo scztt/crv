@@ -1,6 +1,6 @@
 #pragma once
 
-#include "basic_types.hpp"
+#include <basic_types.hpp>
 
 // -----------------------
 // tiny consteval hash

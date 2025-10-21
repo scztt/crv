@@ -165,10 +165,13 @@ add_subdirectory("third_party/kfr")
 # Unified test executable with working test categories
 add_executable(
     tests 
+    tests/core_simd.cpp
     tests/digraph.cpp
     tests/graph_system.cpp
+    tests/graph_processing.cpp
+    tests/integration.cpp
+    tests/mathematical_operations.cpp
     tests/meta_iterators.cpp
-    plugins/ArrayUGens/iterator_transformations.hpp
     )
 
 # Performance benchmarks (separate executable for optimization)
@@ -176,6 +179,9 @@ add_executable(
     benchmarks
     tests/performance_benchmarks.cpp
     )
+
+# Add global include directory for all targets
+include_directories(plugins/ArrayUGens)
 
 # Configure test executable
 target_link_libraries(tests PUBLIC kfr PRIVATE Catch2::Catch2WithMain)
@@ -197,6 +203,38 @@ target_compile_options(
     -Wall 
     -Wextra 
 )
+
+# Add comprehensive warning flags to all targets
+set(WARNING_FLAGS
+    -Wall
+    -Wextra
+    -Wpedantic
+    -Wcast-align
+    -Wcast-qual
+    -Wctor-dtor-privacy
+    -Wdisabled-optimization
+    -Wformat=2
+    -Winit-self
+    -Wlogical-op
+    -Wmissing-declarations
+    -Wmissing-include-dirs
+    -Wnoexcept
+    -Wold-style-cast
+    -Woverloaded-virtual
+    -Wredundant-decls
+    -Wshadow
+    -Wsign-conversion
+    -Wsign-promo
+    -Wstrict-null-sentinel
+    -Wstrict-overflow=5
+    -Wswitch-default
+    -Wundef
+    -Wunused
+    -Wuseless-cast
+)
+
+target_compile_options(tests PRIVATE ${WARNING_FLAGS})
+target_compile_options(benchmarks PRIVATE ${WARNING_FLAGS})
 
 # Ensure debug builds have proper debug info and no optimization for tests
 if(CMAKE_BUILD_TYPE MATCHES "Debug")

@@ -167,19 +167,23 @@ constexpr auto hoist_base(decltype(V1) value, auto... values)
 template <auto Value>
 struct as_const
 {
-    constexpr auto operator()(auto function, auto properties, auto spec) { return function(properties.as_const(spec, cv<Value>)); }
+    constexpr auto operator()(auto function, auto properties, auto spec)
+    {
+        return function(properties.as_const(spec, cv<Value>));
+    }
 };
 
 template <>
 struct as_const<no_hoist{}>
 {
-    constexpr auto operator()(auto function, auto properties, auto spec) { return function(properties); }
+    constexpr auto operator()(auto function, auto properties, auto spec)
+    {
+        return function(properties);
+    }
 };
 
 constexpr auto hoist_one_impl(auto function, auto properties, auto replacement)
 {
-    using ConstVals = decltype(replacement);
-
     if constexpr (is_constant_value<decltype(properties[replacement.spec])>)
     {
         return function(properties);
@@ -205,18 +209,32 @@ struct values
         return detail::hoist_base<F, Values...>(value, std::forward<decltype(values)>(values)...);
     }
 
-    static constexpr bool includes(const storage value) { return ((Values == value) || ...); }
+    static constexpr bool includes(const storage value)
+    {
+        return ((Values == value) || ...);
+    }
 };
 
 constexpr auto hoisted(auto function, auto replacement, auto... replacements)
 {
     if constexpr (sizeof...(replacements) == 0)
     {
-        return [=](auto properties) { return detail::hoist_one_impl(function, properties, replacement); };
+        return [=](auto properties)
+        {
+            return detail::hoist_one_impl(function, properties, replacement);
+        };
     }
     else
     {
-        return [=](auto properties) { return hoisted([=](auto new_properties) { return detail::hoist_one_impl(function, new_properties, replacement); }, replacements...)(properties); };
+        return [=](auto properties)
+        {
+            return hoisted(
+                [=](auto new_properties)
+                {
+                    return detail::hoist_one_impl(function, new_properties, replacement);
+                },
+                replacements...)(properties);
+        };
     }
 }
 

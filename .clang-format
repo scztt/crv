@@ -1,6 +1,6 @@
 UseTab: Never
 IndentWidth: 4
-Language : Cpp
+Language: Cpp
 BreakBeforeBraces: Allman
 MaxEmptyLinesToKeep: 1
 IndentCaseLabels: false
@@ -12,16 +12,21 @@ SpacesInCStyleCastParentheses: false
 PointerAlignment: Left
 Cpp11BracedListStyle: false
 AllowShortIfStatementsOnASingleLine: false
-AllowShortFunctionsOnASingleLine : true
+AllowShortFunctionsOnASingleLine: None # changed
 AlignOperands: true
 Standard: Cpp11
-IndentCaseLabels: false
-AlignTrailingComments : false
-ConstructorInitializerAllOnOneLineOrOnePerLine : false
-ColumnLimit: 110
-BinPackParameters : true
-BinPackArguments : true
-AlwaysBreakTemplateDeclarations : true
-AlignConsecutiveAssignments : true
+AlignTrailingComments: false
+ConstructorInitializerAllOnOneLineOrOnePerLine: false
+ColumnLimit: 300
+BinPackParameters: false # changed
+BinPackArguments: false # changed
+AlwaysBreakTemplateDeclarations: true
+AlignConsecutiveAssignments: true
 PenaltyReturnTypeOnItsOwnLine: 50000
-CommentPragmas: '^ >'
+CommentPragmas: "^ >"
+AllowShortBlocksOnASingleLine: Empty
+AllowShortLambdasOnASingleLine: None # added
+LambdaBodyIndentation: Signature # added
+AlignAfterOpenBracket: AlwaysBreak # added (optional but helpful)
+PenaltyBreakBeforeFirstCallParameter: 0 # added (optional)
+BreakBeforeBinaryOperators: NonAssignment # added (optional)

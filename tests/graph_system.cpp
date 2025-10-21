@@ -1,8 +1,6 @@
-// Project includes
-#include "digraph.hpp"
-#include "util/Macros.h"
+#include <digraph.hpp>
+#include <util/Macros.h>
 
-// Third-party library includes
 THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/catch_test_macros.hpp>
 THIRD_PARTY_INCLUDES_END
@@ -192,7 +190,7 @@ TEST_CASE("visit_flow with diamond graph", "[graph][visitor]")
 ////////////////////////////////////////////////////////////
 // VISIT_NODE TESTS (PARALLEL GRAPHS)
 
-TEST_CASE("visit_node with two simple graphs", "[graph][visitor]")
+TEST_CASE("visit_graph with two simple graphs", "[graph][visitor]")
 {
     // Create two independent graphs
     constexpr auto A1 = make_node(cv<10>);
@@ -204,15 +202,22 @@ TEST_CASE("visit_node with two simple graphs", "[graph][visitor]")
     // Visitor that adds values from both graphs
     auto add_visitor = [](auto... values)
     {
-        return (values + ...);
+        if constexpr (sizeof...(values) == 0)
+        {
+            return 0;
+        }
+        else
+        {
+            return (values + ...);
+        }
     };
 
-    auto result = visit_node(add_visitor, graph1, graph2);
+    auto result = visit_graph(add_visitor, graph1, graph2);
 
-    REQUIRE(result.value == 30); // 10 + 20
+    REQUIRE(result.output() == 30); // 10 + 20
 }
 
-TEST_CASE("visit_node with matching graph structures", "[graph][visitor]")
+TEST_CASE("visit_graph with matching graph structures", "[graph][visitor]")
 {
     // Create two graphs with same structure
     constexpr auto A1 = make_node(cv<1>);
@@ -226,16 +231,26 @@ TEST_CASE("visit_node with matching graph structures", "[graph][visitor]")
     constexpr auto graph1 = make_graph(C1);
     constexpr auto graph2 = make_graph(C2);
 
+    // Check graph structure
+    STATIC_REQUIRE(graph1.size() == 3);
+    STATIC_REQUIRE(graph2.size() == 3);
+
     // Visitor that multiplies corresponding nodes
     auto multiply_visitor = [](auto... values)
     {
-        return (values * ...);
+        if constexpr (sizeof...(values) == 0)
+        {
+            return 1;
+        }
+        else
+        {
+            return (values * ...);
+        }
     };
 
-    // This test is commented out because visit_node implementation
-    // seems incomplete for complex graphs
-    // auto result = visit_node(multiply_visitor, graph1, graph2);
-    // REQUIRE(result.value == 90); // 3 * 30
+    // TODO: Fix visit_graph for complex graphs
+    // auto result = visit_graph(multiply_visitor, graph1, graph2);
+    // REQUIRE(result == 90); // 3 * 30
 }
 
 ////////////////////////////////////////////////////////////
@@ -250,6 +265,7 @@ TEST_CASE("count_readers_for_node", "[graph][analysis]")
     constexpr auto D = make_node(cv<4>, B, C);
 
     constexpr auto graph = make_graph(D);
+    (void)graph;
 
     // Count how many times each node is referenced
     constexpr auto a_readers = count_readers_for_node(A.id, D);

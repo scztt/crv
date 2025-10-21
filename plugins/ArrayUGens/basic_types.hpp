@@ -1,33 +1,32 @@
 #pragma once
 
+#include <numerics.hpp>
+
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
-#include <algorithm>
-
 #include <utility>
 
 // ==============================================================================
 //                           BASIC SIMD TYPES
 // ==============================================================================
 
-using f32 = float;
-using f64 = double;
-using i16 = int16_t;
-
-using i8  = int8_t;
-using i16 = int16_t;
-using i32 = int32_t;
-using i64 = int64_t;
-
-using u8  = uint8_t;
-using u16 = uint16_t;
-using u32 = uint32_t;
-using u64 = uint64_t;
+enum class axis
+{
+    row,
+    col
+};
 
 // GCC vector extension for SIMD operations
 template <typename T, size_t size>
 using simd_vector = T __attribute__((__vector_size__(sizeof(T) * size)));
+
+template <typename T, size_t size>
+constexpr auto simd_vector_steps_v = []<auto... Is>(std::integer_sequence<size_t, Is...>)
+{
+    return simd_vector<T, size>{ ((T)Is)... };
+}(std::make_integer_sequence<size_t, size>{});
 
 // Platform-specific SIMD intrinsics for broadcasts
 #ifdef __ARM_NEON
@@ -76,7 +75,10 @@ inline auto simd_vector_filled(T value) -> simd_vector<T, size>
 #endif
     // Fallback for other types/sizes
     using result_t = simd_vector<T, size>;
-    return [&]<std::size_t... I>(auto value, std::index_sequence<I...>) { return result_t{ ((void)I, value)... }; }(value, std::make_index_sequence<size>{});
+    return [&]<std::size_t... I>(auto value, std::index_sequence<I...>)
+    {
+        return result_t{ ((void)I, value)... };
+    }(value, std::make_index_sequence<size>{});
 }
 
 // Simple concatenation - let the compiler optimize this
@@ -118,18 +120,12 @@ inline auto simd_vector_filled(simd_vector<T, smaller_size> value) -> simd_vecto
     }
 };
 
-enum class Axis
-{
-    Row,
-    Col
-};
-
 // ==============================================================================
 //                        SIMD BLOCK UTILITY FUNCTIONS
 // ==============================================================================
 
 // Reference implementation for transpose/axis conversion
-template <typename T, size_t rows, size_t cols, Axis from_axis, Axis to_axis>
+template <typename T, size_t rows, size_t cols, axis from_axis, axis to_axis>
 inline simd_vector<T, rows * cols> simd_transpose_block_reference(const simd_vector<T, rows * cols>& input)
 {
     if constexpr (from_axis == to_axis)
@@ -140,7 +136,7 @@ inline simd_vector<T, rows * cols> simd_transpose_block_reference(const simd_vec
     {
         simd_vector<T, rows * cols> result;
 
-        if constexpr (from_axis == Axis::Row && to_axis == Axis::Col)
+        if constexpr (from_axis == axis::row && to_axis == axis::col)
         {
             // Row-major to column-major - optimized pattern for compiler auto-vectorization
             // This pattern generates optimal st4.4s instructions on ARM
@@ -149,12 +145,12 @@ inline simd_vector<T, rows * cols> simd_transpose_block_reference(const simd_vec
                 // Hint to compiler: this is a 4x4 float transpose - perfect for st4.4s
                 // Use restrict pointers to hint that memory doesn't alias
                 const float* __restrict__ src = reinterpret_cast<const float*>(&input);
-                float* __restrict__ dst = reinterpret_cast<float*>(&result);
-                
-                #pragma unroll
+                float* __restrict__ dst       = reinterpret_cast<float*>(&result);
+
+#pragma unroll
                 for (size_t r = 0; r < 4; ++r)
                 {
-                    #pragma unroll  
+#pragma unroll
                     for (size_t c = 0; c < 4; ++c)
                     {
                         dst[c * 4 + r] = src[r * 4 + c];
@@ -192,15 +188,14 @@ inline simd_vector<T, rows * cols> simd_transpose_block_reference(const simd_vec
 // Transpose function - uses reference implementation for optimal performance
 // Modern compilers generate excellent auto-vectorized code (e.g., ARM st4.4s instructions)
 // that consistently outperforms manual intrinsics for transpose operations
-template <typename T, size_t rows, size_t cols, Axis from_axis, Axis to_axis>
+template <typename T, size_t rows, size_t cols, axis from_axis, axis to_axis>
 inline simd_vector<T, rows * cols> simd_transpose_block(const simd_vector<T, rows * cols>& input)
 {
     // Always use the reference implementation - it's faster due to superior auto-vectorization
     return simd_transpose_block_reference<T, rows, cols, from_axis, to_axis>(input);
 }
 
-
-template <typename T, size_t rows, size_t cols, Axis axis>
+template <typename T, size_t rows, size_t cols, axis axis_v>
 struct simd_block
 {
     simd_vector<T, rows * cols> value;
@@ -213,55 +208,79 @@ struct simd_block
     simd_block& operator=(simd_block&&)      = default;
     ~simd_block()                            = default;
 
-    explicit simd_block(const simd_vector<T, rows * cols>& v) : value(v) {}
-    explicit simd_block(simd_vector<T, rows * cols>&& v) : value(std::move(v)) {}
+    explicit simd_block(const simd_vector<T, rows * cols>& v) : value(v)
+    {
+    }
+    explicit simd_block(simd_vector<T, rows * cols>&& v) : value(std::move(v))
+    {
+    }
 
     // Fill constructor
-    explicit simd_block(T fill_value) : value(simd_vector_filled<rows * cols>(fill_value)) {}
-    
+    explicit simd_block(T fill_value) : value(simd_vector_filled<rows * cols>(fill_value))
+    {
+    }
+
     // Initializer list constructor - supports nested lists for 2D initialization
-    template<typename U = T>
+    template <typename U = T>
     simd_block(std::initializer_list<std::initializer_list<U>> nested_list)
     {
         static_assert(std::is_convertible_v<U, T>, "Element type must be convertible to T");
-        
-        auto outer_it = nested_list.begin();
+
+        auto outer_it  = nested_list.begin();
         size_t row_idx = 0;
-        
-        for (; outer_it != nested_list.end() && row_idx < rows; ++outer_it, ++row_idx) {
-            auto inner_it = outer_it->begin();
+
+        for (; outer_it != nested_list.end() && row_idx < rows; ++outer_it, ++row_idx)
+        {
+            auto inner_it  = outer_it->begin();
             size_t col_idx = 0;
-            
-            for (; inner_it != outer_it->end() && col_idx < cols; ++inner_it, ++col_idx) {
-                if constexpr (axis == Axis::Row) {
+
+            for (; inner_it != outer_it->end() && col_idx < cols; ++inner_it, ++col_idx)
+            {
+                if constexpr (axis_v == axis::row)
+                {
                     value[row_idx * cols + col_idx] = static_cast<T>(*inner_it);
-                } else {
+                }
+                else
+                {
                     value[col_idx * rows + row_idx] = static_cast<T>(*inner_it);
                 }
             }
         }
     }
-    
-    // Flat initializer list constructor - for 1D initialization  
-    template<typename U = T>
+
+    // Flat initializer list constructor - for 1D initialization
+    template <typename U = T>
     simd_block(std::initializer_list<U> flat_list)
     {
         static_assert(std::is_convertible_v<U, T>, "Element type must be convertible to T");
-        
+
         auto it = flat_list.begin();
-        for (size_t i = 0; i < std::min(flat_list.size(), static_cast<size_t>(rows * cols)) && it != flat_list.end(); ++i, ++it) {
+        for (size_t i = 0; i < std::min(flat_list.size(), static_cast<size_t>(rows * cols)) && it != flat_list.end(); ++i, ++it)
+        {
             value[i] = static_cast<T>(*it);
         }
     }
 
     // Raw simd access
-    const simd_vector<T, rows * cols>& raw() const { return value; }
-    simd_vector<T, rows * cols>& raw() { return value; }
+    const simd_vector<T, rows * cols>& raw() const
+    {
+        return value;
+    }
+    simd_vector<T, rows * cols>& raw()
+    {
+        return value;
+    }
+
+    // Mutable raw access (alias for non-const raw)
+    T* mutable_raw()
+    {
+        return reinterpret_cast<T*>(&value);
+    }
 
     // 2D access
     T at(size_t row, size_t col) const
     {
-        if constexpr (axis == Axis::Row)
+        if constexpr (axis_v == axis::row)
         {
             return static_cast<T>(value[row * cols + col]);
         }
@@ -273,7 +292,7 @@ struct simd_block
 
     void set(size_t row, size_t col, T val)
     {
-        if constexpr (axis == Axis::Row)
+        if constexpr (axis_v == axis::row)
         {
             value[row * cols + col] = val;
         }
@@ -282,48 +301,77 @@ struct simd_block
             value[col * rows + row] = val;
         }
     }
-    
+
     // Convenience proxy for mutable access
-    struct element_proxy {
+    struct element_proxy
+    {
         simd_block& block;
         size_t row, col;
-        
-        element_proxy(simd_block& b, size_t r, size_t c) : block(b), row(r), col(c) {}
-        
-        operator T() const { 
+
+        element_proxy(simd_block& b, size_t r, size_t c) : block(b), row(r), col(c)
+        {
+        }
+
+        operator T() const
+        {
             // Direct access to underlying storage to avoid recursion
-            if constexpr (axis == Axis::Row) {
+            if constexpr (axis_v == axis::row)
+            {
                 return static_cast<T>(block.value[row * cols + col]);
-            } else {
+            }
+            else
+            {
                 return static_cast<T>(block.value[col * rows + row]);
             }
         }
-        element_proxy& operator=(T val) { block.set(row, col, val); return *this; }
+        element_proxy& operator=(T val)
+        {
+            block.set(row, col, val);
+            return *this;
+        }
     };
-    
+
     element_proxy at(size_t row, size_t col)
     {
         return element_proxy(*this, row, col);
     }
 
     // Convenience operators
-    T operator()(size_t row, size_t col) const { return at(row, col); }
-    element_proxy operator()(size_t row, size_t col) { return at(row, col); }
+    T operator()(size_t row, size_t col) const
+    {
+        return at(row, col);
+    }
+    element_proxy operator()(size_t row, size_t col)
+    {
+        return at(row, col);
+    }
 
     // Type aliases
     using value_type = T;
-    
+
     // Dimensions
     static constexpr size_t num_rows   = rows;
     static constexpr size_t num_cols   = cols;
-    static constexpr Axis storage_axis = axis;
+    static constexpr axis storage_axis = axis_v;
     static constexpr size_t total_size = rows * cols;
 
     // Math operations (same shape blocks only)
-    simd_block operator+(const simd_block& other) const { return simd_block(value + other.value); }
-    simd_block operator-(const simd_block& other) const { return simd_block(value - other.value); }
-    simd_block operator*(const simd_block& other) const { return simd_block(value * other.value); }
-    simd_block operator/(const simd_block& other) const { return simd_block(value / other.value); }
+    simd_block operator+(const simd_block& other) const
+    {
+        return simd_block(value + other.value);
+    }
+    simd_block operator-(const simd_block& other) const
+    {
+        return simd_block(value - other.value);
+    }
+    simd_block operator*(const simd_block& other) const
+    {
+        return simd_block(value * other.value);
+    }
+    simd_block operator/(const simd_block& other) const
+    {
+        return simd_block(value / other.value);
+    }
 
     simd_block& operator+=(const simd_block& other)
     {
@@ -347,23 +395,30 @@ struct simd_block
     }
 
     // Equality operator for comparing blocks
-    bool operator==(const simd_block& other) const {
-        for (size_t i = 0; i < total_size; ++i) {
-            if (static_cast<T>(value[i]) != static_cast<T>(other.value[i])) {
+    bool operator==(const simd_block& other) const
+    {
+        for (size_t i = 0; i < total_size; ++i)
+        {
+            if (static_cast<T>(value[i]) != static_cast<T>(other.value[i]))
+            {
                 return false;
             }
         }
         return true;
     }
-    
-    bool operator!=(const simd_block& other) const {
+
+    bool operator!=(const simd_block& other) const
+    {
         return !(*this == other);
     }
-    
+
     // Compare against raw simd_vector
-    bool operator==(const simd_vector<T, rows * cols>& other_vec) const {
-        for (size_t i = 0; i < total_size; ++i) {
-            if (static_cast<T>(value[i]) != static_cast<T>(other_vec[i])) {
+    bool operator==(const simd_vector<T, rows * cols>& other_vec) const
+    {
+        for (size_t i = 0; i < total_size; ++i)
+        {
+            if (static_cast<T>(value[i]) != static_cast<T>(other_vec[i]))
+            {
                 return false;
             }
         }
@@ -371,10 +426,22 @@ struct simd_block
     }
 
     // Scalar operations
-    simd_block operator+(T scalar) const { return simd_block(value + simd_vector_filled<total_size>(scalar)); }
-    simd_block operator-(T scalar) const { return simd_block(value - simd_vector_filled<total_size>(scalar)); }
-    simd_block operator*(T scalar) const { return simd_block(value * simd_vector_filled<total_size>(scalar)); }
-    simd_block operator/(T scalar) const { return simd_block(value / simd_vector_filled<total_size>(scalar)); }
+    simd_block operator+(T scalar) const
+    {
+        return simd_block(value + simd_vector_filled<total_size>(scalar));
+    }
+    simd_block operator-(T scalar) const
+    {
+        return simd_block(value - simd_vector_filled<total_size>(scalar));
+    }
+    simd_block operator*(T scalar) const
+    {
+        return simd_block(value * simd_vector_filled<total_size>(scalar));
+    }
+    simd_block operator/(T scalar) const
+    {
+        return simd_block(value / simd_vector_filled<total_size>(scalar));
+    }
 
     simd_block& operator+=(T scalar)
     {
@@ -398,19 +465,25 @@ struct simd_block
     }
 
     // Unary operations
-    simd_block operator-() const { return simd_block(-value); }
+    simd_block operator-() const
+    {
+        return simd_block(-value);
+    }
 
     // Flop constructor - converts from opposite axis
-    template <Axis other_axis>
+    template <axis other_axis>
     explicit simd_block(const simd_block<T, rows, cols, other_axis>& other)
-        requires(other_axis != axis)
-        : value(simd_transpose_block<T, rows, cols, other_axis, axis>(other.value))
+        requires(other_axis != axis_v)
+        : value(simd_transpose_block<T, rows, cols, other_axis, axis_v>(other.value))
     {
     }
 
     // 2D slice method
     template <size_t slice_rows, size_t slice_cols>
-    inline auto slice(size_t start_row, size_t start_col) const -> simd_block<T, slice_rows, slice_cols, axis>;
+    inline auto slice(size_t start_row, size_t start_col) const -> simd_block<T, slice_rows, slice_cols, axis_v>
+    {
+        return simd_slice<T, rows, cols, slice_rows, slice_cols, axis_v>(*this, start_row, start_col);
+    }
 };
 
 // ==============================================================================
@@ -418,12 +491,12 @@ struct simd_block
 // ==============================================================================
 
 // Reference implementation for horizontal concatenation
-template <typename T, size_t rows, size_t cols1, size_t cols2, Axis axis>
+template <typename T, size_t rows, size_t cols1, size_t cols2, axis axis>
 inline auto simd_hcat_reference(const simd_block<T, rows, cols1, axis>& left, const simd_block<T, rows, cols2, axis>& right) -> simd_block<T, rows, cols1 + cols2, axis>
 {
     simd_vector<T, rows*(cols1 + cols2)> result;
 
-    if constexpr (axis == Axis::Row)
+    if constexpr (axis == axis::row)
     {
         // Row-major: copy row by row
         for (size_t r = 0; r < rows; ++r)
@@ -443,8 +516,8 @@ inline auto simd_hcat_reference(const simd_block<T, rows, cols1, axis>& left, co
     else
     {
         // Column-major: convert to row-major, concatenate, convert back
-        auto left_row   = simd_block<T, rows, cols1, Axis::Row>(left);
-        auto right_row  = simd_block<T, rows, cols2, Axis::Row>(right);
+        auto left_row   = simd_block<T, rows, cols1, axis::row>(left);
+        auto right_row  = simd_block<T, rows, cols2, axis::row>(right);
         auto result_row = simd_hcat_reference(left_row, right_row);
         return simd_block<T, rows, cols1 + cols2, axis>(result_row);
     }
@@ -453,11 +526,11 @@ inline auto simd_hcat_reference(const simd_block<T, rows, cols1, axis>& left, co
 }
 
 // Optimized horizontal concatenation for common sizes
-template <typename T, size_t rows, size_t cols1, size_t cols2, Axis axis>
+template <typename T, size_t rows, size_t cols1, size_t cols2, axis axis>
 inline auto simd_hcat(const simd_block<T, rows, cols1, axis>& left, const simd_block<T, rows, cols2, axis>& right) -> simd_block<T, rows, cols1 + cols2, axis>
 {
     // For 32-bit types with small common sizes, use intrinsics optimizations
-    if constexpr (sizeof(T) == 4 && axis == Axis::Row)
+    if constexpr (sizeof(T) == 4 && axis == axis::row)
     {
 
         // 2x1 + 2x1 -> 2x2 (4 elements total)
@@ -505,33 +578,33 @@ inline auto simd_hcat(const simd_block<T, rows, cols1, axis>& left, const simd_b
         }
     }
     // For 64-bit types with small common sizes
-    else if constexpr (sizeof(T) == 8 && axis == Axis::Row)
+    else if constexpr (sizeof(T) == 8 && axis == axis::row)
     {
         // 2x1 + 2x1 -> 2x2 (4 elements total, each 64-bit)
         if constexpr (rows == 2 && cols1 == 1 && cols2 == 1)
         {
 #ifdef __ARM_NEON
             // Load left=[a,b] and right=[c,d] where result should be [[a,c],[b,d]] in row-major
-            float64x2_t left_vec  = vld1q_f64(reinterpret_cast<const double*>(&left.raw()));   // [a, b]
+            float64x2_t left_vec  = vld1q_f64(reinterpret_cast<const double*>(&left.raw())); // [a, b]
             float64x2_t right_vec = vld1q_f64(reinterpret_cast<const double*>(&right.raw())); // [c, d]
-            
+
             // Interleave to create [a, c, b, d]
             float64x2_t row0 = vzip1q_f64(left_vec, right_vec); // [a, c]
             float64x2_t row1 = vzip2q_f64(left_vec, right_vec); // [b, d]
-            
+
             simd_vector<T, 4> out;
             vst1q_f64(reinterpret_cast<double*>(&out), row0);
             vst1q_f64(reinterpret_cast<double*>(&out) + 2, row1);
             return simd_block<T, rows, cols1 + cols2, axis>(out);
 #elif defined(__x86_64__)
             // Load left=[a,b] and right=[c,d] where result should be [[a,c],[b,d]] in row-major
-            __m128d left_vec  = _mm_loadu_pd(reinterpret_cast<const double*>(&left.raw()));   // [a, b]
+            __m128d left_vec  = _mm_loadu_pd(reinterpret_cast<const double*>(&left.raw())); // [a, b]
             __m128d right_vec = _mm_loadu_pd(reinterpret_cast<const double*>(&right.raw())); // [c, d]
-            
+
             // Interleave to create [a, c, b, d]
             __m128d row0 = _mm_unpacklo_pd(left_vec, right_vec); // [a, c]
             __m128d row1 = _mm_unpackhi_pd(left_vec, right_vec); // [b, d]
-            
+
             simd_vector<T, 4> out;
             _mm_storeu_pd(reinterpret_cast<double*>(&out), row0);
             _mm_storeu_pd(reinterpret_cast<double*>(&out) + 2, row1);
@@ -545,12 +618,12 @@ inline auto simd_hcat(const simd_block<T, rows, cols1, axis>& left, const simd_b
 }
 
 // Reference implementation for vertical concatenation
-template <typename T, size_t rows1, size_t rows2, size_t cols, Axis axis>
+template <typename T, size_t rows1, size_t rows2, size_t cols, axis axis>
 inline auto simd_vcat_reference(const simd_block<T, rows1, cols, axis>& top, const simd_block<T, rows2, cols, axis>& bottom) -> simd_block<T, rows1 + rows2, cols, axis>
 {
     simd_vector<T, (rows1 + rows2) * cols> result;
 
-    if constexpr (axis == Axis::Col)
+    if constexpr (axis == axis::col)
     {
         // Column-major: copy column by column
         for (size_t c = 0; c < cols; ++c)
@@ -570,8 +643,8 @@ inline auto simd_vcat_reference(const simd_block<T, rows1, cols, axis>& top, con
     else
     {
         // Row-major: convert to column-major, concatenate, convert back
-        auto top_col    = simd_block<T, rows1, cols, Axis::Col>(top);
-        auto bottom_col = simd_block<T, rows2, cols, Axis::Col>(bottom);
+        auto top_col    = simd_block<T, rows1, cols, axis::col>(top);
+        auto bottom_col = simd_block<T, rows2, cols, axis::col>(bottom);
         auto result_col = simd_vcat_reference(top_col, bottom_col);
         return simd_block<T, rows1 + rows2, cols, axis>(result_col);
     }
@@ -580,11 +653,11 @@ inline auto simd_vcat_reference(const simd_block<T, rows1, cols, axis>& top, con
 }
 
 // Optimized vertical concatenation for common sizes
-template <typename T, size_t rows1, size_t rows2, size_t cols, Axis axis>
+template <typename T, size_t rows1, size_t rows2, size_t cols, axis axis>
 inline auto simd_vcat(const simd_block<T, rows1, cols, axis>& top, const simd_block<T, rows2, cols, axis>& bottom) -> simd_block<T, rows1 + rows2, cols, axis>
 {
     // For 32-bit types with small common sizes, use intrinsics optimizations
-    if constexpr (sizeof(T) == 4 && axis == Axis::Col)
+    if constexpr (sizeof(T) == 4 && axis == axis::col)
     {
 
         // 1x2 + 1x2 -> 2x2 (4 elements total)
@@ -630,33 +703,33 @@ inline auto simd_vcat(const simd_block<T, rows1, cols, axis>& top, const simd_bl
         }
     }
     // For 64-bit types with small common sizes
-    else if constexpr (sizeof(T) == 8 && axis == Axis::Col)
+    else if constexpr (sizeof(T) == 8 && axis == axis::col)
     {
         // 1x2 + 1x2 -> 2x2 (4 elements total, each 64-bit)
         if constexpr (rows1 == 1 && rows2 == 1 && cols == 2)
         {
 #ifdef __ARM_NEON
             // Load top=[a,b] and bottom=[c,d] where result should be [[a,b],[c,d]] in col-major: [a,c,b,d]
-            float64x2_t top_vec    = vld1q_f64(reinterpret_cast<const double*>(&top.raw()));    // [a, b]
+            float64x2_t top_vec    = vld1q_f64(reinterpret_cast<const double*>(&top.raw())); // [a, b]
             float64x2_t bottom_vec = vld1q_f64(reinterpret_cast<const double*>(&bottom.raw())); // [c, d]
-            
+
             // Interleave to create [a, c, b, d] for column-major
-            float64x2_t col0 = vzip1q_f64(top_vec, bottom_vec); // [a, c]  
+            float64x2_t col0 = vzip1q_f64(top_vec, bottom_vec); // [a, c]
             float64x2_t col1 = vzip2q_f64(top_vec, bottom_vec); // [b, d]
-            
+
             simd_vector<T, 4> out;
             vst1q_f64(reinterpret_cast<double*>(&out), col0);
             vst1q_f64(reinterpret_cast<double*>(&out) + 2, col1);
             return simd_block<T, rows1 + rows2, cols, axis>(out);
 #elif defined(__x86_64__)
             // Load top=[a,b] and bottom=[c,d] where result should be [[a,b],[c,d]] in col-major: [a,c,b,d]
-            __m128d top_vec    = _mm_loadu_pd(reinterpret_cast<const double*>(&top.raw()));    // [a, b]
+            __m128d top_vec    = _mm_loadu_pd(reinterpret_cast<const double*>(&top.raw())); // [a, b]
             __m128d bottom_vec = _mm_loadu_pd(reinterpret_cast<const double*>(&bottom.raw())); // [c, d]
-            
+
             // Interleave to create [a, c, b, d] for column-major
             __m128d col0 = _mm_unpacklo_pd(top_vec, bottom_vec); // [a, c]
             __m128d col1 = _mm_unpackhi_pd(top_vec, bottom_vec); // [b, d]
-            
+
             simd_vector<T, 4> out;
             _mm_storeu_pd(reinterpret_cast<double*>(&out), col0);
             _mm_storeu_pd(reinterpret_cast<double*>(&out) + 2, col1);
@@ -674,7 +747,7 @@ inline auto simd_vcat(const simd_block<T, rows1, cols, axis>& top, const simd_bl
 // ==============================================================================
 
 // Reference implementation for 2D slice function
-template <typename T, size_t src_rows, size_t src_cols, size_t slice_rows, size_t slice_cols, Axis axis>
+template <typename T, size_t src_rows, size_t src_cols, size_t slice_rows, size_t slice_cols, axis axis>
 inline auto simd_slice_reference(const simd_block<T, src_rows, src_cols, axis>& source, size_t start_row, size_t start_col) -> simd_block<T, slice_rows, slice_cols, axis>
 {
     static_assert(slice_rows <= src_rows, "Slice rows must not exceed source rows");
@@ -682,7 +755,7 @@ inline auto simd_slice_reference(const simd_block<T, src_rows, src_cols, axis>& 
 
     simd_vector<T, slice_rows * slice_cols> result;
 
-    if constexpr (axis == Axis::Row)
+    if constexpr (axis == axis::row)
     {
         // Row-major: copy row by row
         for (size_t r = 0; r < slice_rows; ++r)
@@ -709,7 +782,7 @@ inline auto simd_slice_reference(const simd_block<T, src_rows, src_cols, axis>& 
 }
 
 // Optimized slicing for common sizes
-template <typename T, size_t src_rows, size_t src_cols, size_t slice_rows, size_t slice_cols, Axis axis>
+template <typename T, size_t src_rows, size_t src_cols, size_t slice_rows, size_t slice_cols, axis axis>
 inline auto simd_slice(const simd_block<T, src_rows, src_cols, axis>& source, size_t start_row, size_t start_col) -> simd_block<T, slice_rows, slice_cols, axis>
 {
     static_assert(slice_rows <= src_rows, "Slice rows must not exceed source rows");
@@ -717,19 +790,19 @@ inline auto simd_slice(const simd_block<T, src_rows, src_cols, axis>& source, si
 
     // For now, skip intrinsics for slice operations - they need more careful analysis
     // Focus on getting transpose and concatenation right first
-    
+
     // Fall back to reference implementation for all cases
     return simd_slice_reference<T, src_rows, src_cols, slice_rows, slice_cols, axis>(source, start_row, start_col);
 }
 
 // Scalar left-hand operators for simd_block
-template <typename T, size_t rows, size_t cols, Axis axis>
+template <typename T, size_t rows, size_t cols, axis axis>
 inline simd_block<T, rows, cols, axis> operator+(T scalar, const simd_block<T, rows, cols, axis>& block)
 {
     return block + scalar;
 }
 
-template <typename T, size_t rows, size_t cols, Axis axis>
+template <typename T, size_t rows, size_t cols, axis axis>
 inline simd_block<T, rows, cols, axis> operator*(T scalar, const simd_block<T, rows, cols, axis>& block)
 {
     return block * scalar;
@@ -740,21 +813,21 @@ inline simd_block<T, rows, cols, axis> operator*(T scalar, const simd_block<T, r
 // ==============================================================================
 
 // Transpose operations for simd_block
-template <typename T, size_t rows, size_t cols, Axis axis>
-inline auto simd_transpose_block(const simd_block<T, rows, cols, axis>& block)
+template <typename T, size_t rows, size_t cols, axis axis_v>
+inline auto simd_transpose_block(const simd_block<T, rows, cols, axis_v>& block)
 {
     // Transpose switches from Row to Col or Col to Row
-    constexpr Axis target_axis = (axis == Axis::Row) ? Axis::Col : Axis::Row;
-    auto transposed_vec = simd_transpose_block<T, rows, cols, axis, target_axis>(block.raw());
+    constexpr axis target_axis = (axis_v == axis::row) ? axis::col : axis::row;
+    auto transposed_vec        = simd_transpose_block<T, rows, cols, axis, target_axis>(block.raw());
     return simd_block<T, cols, rows, target_axis>(transposed_vec);
 }
 
-template <typename T, size_t rows, size_t cols, Axis axis>
-inline auto simd_transpose_block_reference(const simd_block<T, rows, cols, axis>& block)
+template <typename T, size_t rows, size_t cols, axis axis_v>
+inline auto simd_transpose_block_reference(const simd_block<T, rows, cols, axis_v>& block)
 {
     // Transpose switches from Row to Col or Col to Row
-    constexpr Axis target_axis = (axis == Axis::Row) ? Axis::Col : Axis::Row;
-    auto transposed_vec = simd_transpose_block_reference<T, rows, cols, axis, target_axis>(block.raw());
+    constexpr axis target_axis = (axis_v == axis::row) ? axis::col : axis::row;
+    auto transposed_vec        = simd_transpose_block_reference<T, rows, cols, axis, target_axis>(block.raw());
     return simd_block<T, cols, rows, target_axis>(transposed_vec);
 }
 
@@ -764,3 +837,17 @@ inline auto simd_transpose_block_reference(const simd_block<T, rows, cols, axis>
 
 // Test functions for compilation (removed constexpr due to intrinsics)
 // These will be optimized at runtime instead of compile-time
+
+// ==============================================================================
+//                           GRAPH INPUT TOKEN
+// ==============================================================================
+
+// Token for representing external inputs in computation graphs
+template <size_t input_index>
+struct input_token
+{
+    static constexpr auto index = input_index;
+};
+
+template <typename T>
+concept is_input_token = requires { T::index; } && std::is_same_v<decltype(T::index), const size_t>;
