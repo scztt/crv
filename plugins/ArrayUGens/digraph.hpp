@@ -227,6 +227,14 @@ struct graph
     // Store the node descriptions which contain both the node values and the index arrays
     const std::tuple<NodeDescriptions...> node_descriptions;
 
+    explicit constexpr graph(std::tuple<NodeDescriptions...> descs) : node_descriptions{ std::move(descs) }
+    {
+    }
+
+    explicit constexpr graph(NodeDescriptions... descs) : node_descriptions{ descs... }
+    {
+    }
+
     static constexpr auto size()
     {
         return node_count;
@@ -240,6 +248,14 @@ struct graph
     constexpr auto output() const
     {
         return output_node().value;
+    }
+
+    constexpr auto leaf_nodes() const
+    {
+        return [&]<size_t... Is>(std::index_sequence<Is...>)
+        {
+            return std::tuple_cat((get_input_count<Is, NodeDescriptions...>::value == 0 ? std::make_tuple(std::ref(std::get<Is>(node_descriptions))) : std::tuple<>{})...);
+        }(std::make_index_sequence<node_count>{});
     }
 
     template <size_t I>
@@ -259,11 +275,10 @@ struct graph
     {
         return std::get<I>(node_descriptions).output_indices;
     }
-
-    explicit constexpr graph(std::tuple<NodeDescriptions...> descs) : node_descriptions{ std::move(descs) }
-    {
-    }
 };
+
+template <typename... NodeDescriptions>
+graph(NodeDescriptions...) -> graph<NodeDescriptions...>;
 
 namespace detail
 {
@@ -590,32 +605,113 @@ struct CNode
     }
 };
 
+template <typename T>
+struct is_cnode_impl : std::false_type
+{
+};
+
+template <typename... Ts>
+struct is_cnode_impl<CNode<Ts...>> : std::true_type
+{
+};
+
+template <typename T>
+concept is_cnode = is_cnode_impl<std::remove_cvref_t<T>>::value;
+
+template <is_cnode rhs_t, is_cnode lhs_t>
+constexpr auto operator+(lhs_t const& lhs, rhs_t const& rhs)
+{
+    constexpr auto add_func = [](auto unwrapped_a, auto unwrapped_b)
+    {
+        return unwrapped_a + unwrapped_b;
+    };
+    return make_node(add_func, lhs, rhs);
+}
+
+template <is_cnode rhs_t, is_cnode lhs_t>
+constexpr auto operator-(lhs_t const& lhs, rhs_t const& rhs)
+{
+    return make_node(
+        [](auto a, auto b) -> decltype(a - b)
+        {
+            return a - b;
+        },
+        lhs,
+        rhs);
+}
+
+template <is_cnode rhs_t, is_cnode lhs_t>
+constexpr auto operator*(lhs_t const& lhs, rhs_t const& rhs)
+{
+    constexpr auto mul_func = [](auto unwrapped_a, auto unwrapped_b)
+    {
+        return unwrapped_a * unwrapped_b;
+    };
+    return make_node(mul_func, lhs, rhs);
+}
+
+template <is_cnode rhs_t, is_cnode lhs_t>
+constexpr auto operator/(const lhs_t& lhs, rhs_t const& rhs)
+{
+    return make_node(
+        cv_func<
+            [](auto a, auto b) -> decltype(a / b)
+            {
+                return a / b;
+            }>,
+        lhs,
+        rhs);
+}
+
 constexpr auto make_node(auto value, auto... inputs)
 {
-    const auto node_id = cv_hash_fold(make_instance_id(value), make_instance_id(inputs)...);
-    // static_assert(is_constant_value<decltype(make_instance_id(value))>);
-    // static_assert((is_constant_value<decltype(make_instance_id(inputs))> && ...));
-    // static_assert(is_constant_value<decltype(node_id)>);
-
-    using instance_t = CNode<std::remove_cvref_t<decltype(value)>, std::remove_cvref_t<decltype(node_id)>, std::remove_cvref_t<decltype(make_instance_id(inputs))>...>;
-
-    const auto node = instance_t{ value, make_instance_id(inputs)... };
-    // static_assert(node.id == node_id);
-
-    if constexpr (is_constant_value<decltype(node.id)> || VALID_AS_TEMPLATE_ARGUMENT(node.id))
+    using input_t = std::remove_cvref_t<decltype(value)>;
+    if constexpr (is_cnode<input_t>)
     {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-variable"
-        constexpr auto writer_instance = writer<unwrap_value(node.id), instance_t>{};
-#pragma clang diagnostic pop
-        return node;
+        return value;
     }
     else
     {
-        // static_assert(VALID_AS_TEMPLATE_ARGUMENT(node.id), "Node ID must be a valid template argument (integral or enum type)");
-        return node;
+        const auto node_id = cv_hash_fold(make_instance_id(value), make_instance_id(inputs)...);
+        // static_assert(is_constant_value<decltype(make_instance_id(value))>);
+        // static_assert((is_constant_value<decltype(make_instance_id(inputs))> && ...));
+        // static_assert(is_constant_value<decltype(node_id)>);
+
+        using instance_t = CNode<std::remove_cvref_t<decltype(value)>, std::remove_cvref_t<decltype(node_id)>, std::remove_cvref_t<decltype(make_instance_id(inputs))>...>;
+
+        const auto node = instance_t{ value, make_instance_id(inputs)... };
+        // static_assert(node.id == node_id);
+
+        if constexpr (is_constant_value<decltype(node.id)> || VALID_AS_TEMPLATE_ARGUMENT(node.id))
+        {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunused-variable"
+            constexpr auto writer_instance = writer<unwrap_value(node.id), instance_t>{};
+#pragma clang diagnostic pop
+            return node;
+        }
+        else
+        {
+            // static_assert(VALID_AS_TEMPLATE_ARGUMENT(node.id), "Node ID must be a valid template argument (integral or enum type)");
+            return node;
+        }
     }
 }
+
+template <template <auto...> typename node_value_t, auto... other_values>
+struct node_with_options
+{
+    static constexpr auto is_cursor_dependent_node = true;
+
+    template <auto options>
+    constexpr auto make()
+    {
+        return node_value_t<options, other_values...>{};
+    }
+};
+
+template <typename T>
+concept is_node_with_options = requires { T::is_cursor_dependent_node; };
 
 // Node with mixin hash - for creating parallel graphs
 template <auto Value, Id MixinHash, Id... Inputs>
@@ -742,7 +838,7 @@ constexpr auto detail::collect_deps_with_visited(NodeType output_node, VisitedTu
         return visited;
     }
 
-    if constexpr (decltype(unwrap_value(output_node))::input_count == 0)
+    if constexpr (unwrapped_type<decltype(output_node)>::input_count == 0)
     {
         // Leaf node - add to visited
         return add_if_unique(visited, output_node);
@@ -876,7 +972,7 @@ auto visit_graph_impl(VisitFunc visitor, GraphsTuple graphs_tuple, ProcessedNode
         auto result = std::apply(
             [&](auto&&... graphs)
             {
-                return visitor(unwrap_value(get_desc(graphs).value)...);
+                return visitor(get_desc(graphs).value...);
             },
             graphs_tuple);
 
@@ -914,58 +1010,99 @@ auto visit_graph(VisitFunc visitor, Graphs... graphs)
 
 // Helper to process nodes recursively
 template <typename VisitFunc, typename Graph, size_t I, typename CurrentResults>
-constexpr auto visit_flow_impl(VisitFunc visitor, Graph graph, CurrentResults current_results)
+constexpr auto visit_flow_inputs_impl(VisitFunc visitor, Graph graph, CurrentResults current_results = std::tuple<>{})
 {
     if constexpr (I >= graph.node_count)
     {
-        // Done processing all nodes
         return current_results;
     }
     else
     {
+
         // Get the node description from graph
         const auto desc = std::get<I>(graph.node_descriptions);
-        using desc_t    = std::remove_cvref_t<decltype(desc)>;
 
-        if constexpr (decltype(desc_t::input_indices)::index_count == 0)
+        auto result = [&]<size_t... InIs>(std::index_sequence<InIs...>)
         {
-            // Leaf node - just pass value to visitor
-            auto result      = visitor(unwrap_value(desc.value));
-            auto new_results = std::tuple_cat(current_results, std::make_tuple(result));
-            return visit_flow_impl<VisitFunc, Graph, I + 1>(visitor, graph, new_results);
-        }
-        else
-        {
-            // Non-leaf node - collect inputs and pass to visitor
-            auto result = [&]<size_t... InIs>(std::index_sequence<InIs...>)
+            constexpr auto f = [](auto visitor, auto node_value, auto... input_values)
             {
-                // Get input results using the input indices
-                return visitor(unwrap_value(desc.value), std::get<desc.input_indices.template index_at<InIs>()>(current_results)...);
-            }(std::make_index_sequence<decltype(desc.input_indices)::index_count>{});
+                return visitor(node_value, input_values...);
+            };
+            // return apply_values<f>(visitor, desc.value, std::get<desc.input_indices.template index_at<InIs>()>(current_results)...);
+            return f(visitor, desc.value, std::get<desc.input_indices.template index_at<InIs>()>(current_results)...);
+        }(std::make_index_sequence<decltype(desc.input_indices)::index_count>{});
 
-            auto new_results = std::tuple_cat(current_results, std::make_tuple(result));
-            return visit_flow_impl<VisitFunc, Graph, I + 1>(visitor, graph, new_results);
-        }
+        auto new_results = std::tuple_cat(current_results, std::make_tuple(result));
+        return visit_flow_inputs_impl<VisitFunc, Graph, I + 1>(visitor, graph, new_results);
+    }
+}
+
+template <typename VisitFunc, typename Graph, size_t I, typename CurrentResults>
+constexpr auto visit_flow_outputs_impl(VisitFunc visitor, Graph graph, CurrentResults current_results = std::tuple<>{})
+{
+    if constexpr (I < 0)
+    {
+        return current_results;
+    }
+    else
+    {
+
+        // Get the node description from graph
+        const auto desc = std::get<I>(graph.node_descriptions);
+
+        auto result = [&]<size_t... Is>(std::index_sequence<Is...>)
+        {
+            constexpr auto f = [](auto visitor, auto node_value, auto... input_values)
+            {
+                return visitor(node_value, input_values...);
+            };
+            // return apply_values<f>(visitor, desc.value, std::get<desc.output_indices.template index_at<Is>()>(current_results)...);
+            return f(visitor, desc.value, std::get<desc.output_indices.template index_at<Is>()>(current_results)...);
+        }(std::make_index_sequence<decltype(desc.input_indices)::index_count>{});
+
+        auto new_results = std::tuple_cat(current_results, std::make_tuple(result));
+        return visit_flow_outputs_impl<VisitFunc, Graph, I - 1>(visitor, graph, new_results);
     }
 }
 
 template <typename VisitFunc, typename Graph>
 constexpr auto visit_flow(VisitFunc visitor, Graph graph)
 {
-    if constexpr (graph.node_count == 0)
-    {
-        // Empty graph
-        return visitor(0);
-    }
-    else
-    {
-        // Start processing from node 0 with empty results
-        auto all_results = visit_flow_impl<VisitFunc, Graph, 0>(visitor, graph, std::tuple<>{});
+    auto all_results = visit_flow_inputs_impl<VisitFunc, Graph, 0>(visitor, graph, std::tuple<>{});
+    return std::get<graph.node_count - 1>(all_results);
+}
 
-        // Return the last result (output node)
-        constexpr size_t last_index = graph.node_count - 1;
-        return std::get<last_index>(all_results);
-    }
+template <typename VisitFunc, typename Graph>
+constexpr auto visit_flow_transform(VisitFunc visitor, Graph in_graph)
+{
+    auto all_results = visit_flow_inputs_impl<VisitFunc, Graph, 0>(visitor, in_graph, std::tuple<>{});
+    auto new_graph   = [&]<size_t... Is>(std::index_sequence<Is...>)
+    {
+        return graph{ NodeDescription<std::tuple_element_t<Is, decltype(all_results)>, std::get<Is>(in_graph.node_descriptions).input_indices, std::get<Is>(in_graph.node_descriptions).output_indices>{ std::get<Is>(std::move(all_results)) }... };
+    }(std::make_index_sequence<in_graph.node_count>{});
+
+    return new_graph;
+}
+
+template <typename VisitFunc, typename Graph>
+constexpr auto visit_flow_reverse(VisitFunc visitor, Graph graph)
+{
+    auto all_results = visit_flow_outputs_impl<VisitFunc, Graph, graph.node_count - 1>(visitor, graph);
+    return std::get<graph.node_count - 1>(all_results);
+}
+
+template <typename VisitFunc, typename Graph>
+constexpr auto visit_flow_transform_outputs(VisitFunc visitor, Graph in_graph)
+{
+    auto all_results = visit_flow_outputs_impl<VisitFunc, Graph, in_graph.node_count - 1>(visitor, in_graph);
+    auto new_graph   = std::apply(
+        [&]<size_t... Is>(std::index_sequence<Is...>)
+        {
+            return graph(NodeDescription(std::get<in_graph.node_count - Is>(all_results), std::get<Is>(in_graph.node_descriptions).input_indices, std::get<Is>(in_graph.node_descriptions).output_indices)...);
+        },
+        std::make_index_sequence<in_graph.node_count>{});
+
+    return new_graph;
 }
 
 // Test code removed - was referencing undefined cv_n2 and cv_n3

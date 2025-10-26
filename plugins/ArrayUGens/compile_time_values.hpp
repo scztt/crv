@@ -1,5 +1,7 @@
 #pragma once
 
+#include "basic_types.hpp"
+#include "util/apply_values.hpp"
 #include <type_tools.hpp>
 
 #include <cassert>
@@ -194,6 +196,33 @@ struct options : value_tuple<Options...>
         return ((detect == Options) || ...);
     }
 
+    template <template <typename> typename selector_t, size_t I = 0>
+    static constexpr auto get_option_impl()
+    {
+        if constexpr (selector_t<std::remove_cvref_t<decltype(Options...[I])>>::value)
+        {
+            return Options...[I];
+        }
+        else
+        {
+            if constexpr (I + 1 < sizeof...(Options))
+            {
+                return get_option<selector_t, I + 1>();
+            }
+            else
+            {
+                static_assert(false);
+                return no_mixin;
+            }
+        }
+    }
+
+    template <template <typename> typename selector_t>
+    static constexpr auto get_option()
+    {
+        return get_option_impl<selector_t>();
+    }
+
     template <typename Option>
     using has_option_t = std::bool_constant<has_option(Tag)>;
 
@@ -222,6 +251,24 @@ struct options : value_tuple<Options...>
             },
             Options...);
     }
+
+    template <auto... new_options>
+    static constexpr auto add_options()
+    {
+        return options<Tag, Options..., new_options...>{};
+    }
+};
+
+template <auto v>
+struct upper_bound_option
+{
+    static constexpr auto value = v;
+};
+
+template <auto v>
+struct lower_bound_option
+{
+    static constexpr auto value = v;
 };
 
 template <is_tag Tag, typename... Options>
@@ -294,16 +341,47 @@ constexpr decltype(auto) subproperty_cast(T&& value, Tag)
     }
 }
 
+auto extract_type(auto value)
+{
+    using T = std::remove_cvref_t<decltype(value)>;
+    if constexpr (is_aggregate_value<T>)
+    {
+        return type_code<decltype(value)>{};
+    }
+    else if constexpr (is_property<T>)
+    {
+        return type_code<typename decltype(extract_type(std::declval<typename T::storage>()))::type>{};
+    }
+    else if constexpr (maybe_constant_value<T>)
+    {
+        return type_code<typename decltype(extract_type(std::declval<typename T::value_t>()))::type>{};
+    }
+    else
+    {
+        return type_code<decltype(value)>{};
+    }
+}
+
+template <typename T>
+using unwrapped_type = decltype(extract_type(std::declval<T>()))::type;
+
 template <typename T, auto Tag>
 using subproperty_cast_t = std::remove_cvref_t<decltype(subproperty_cast(std::declval<T>(), Tag))>;
 
-// Helper function to unwrap values - returns the underlying value regardless of type
 template <typename T>
-constexpr auto unwrap_value(T const& value)
+constexpr auto unwrap_value(T const& value) -> unwrapped_type<T> const&
 {
     using DecayedT = std::remove_cvref_t<T>;
 
-    if constexpr (is_constant_value<DecayedT>)
+    if constexpr (is_aggregate_value<DecayedT>)
+    {
+        return value;
+    }
+    else if constexpr (is_property<DecayedT>)
+    {
+        return unwrap_value(value.get());
+    }
+    else if constexpr (is_constant_value<DecayedT>)
     {
         return unwrap_value(value.get());
     }
@@ -315,6 +393,27 @@ constexpr auto unwrap_value(T const& value)
     {
         return value;
     }
+}
+
+template <typename T>
+struct simd_vector_size_impl
+{
+    using real_t                 = std::remove_cvref_t<decltype(unwrap_value(std::declval<std::remove_cvref_t<T>>()))>;
+    using value_t                = std::remove_cvref_t<decltype(std::remove_cvref_t<real_t>()[0])>;
+    static constexpr size_t size = sizeof(real_t) / sizeof(std::remove_cvref_t<decltype(unwrap_value(std::declval<std::remove_cvref_t<T>>())[0])>);
+};
+
+template <typename T>
+constexpr auto simd_vector_size_v = simd_vector_size_impl<T>::size;
+
+template <typename T>
+auto vector_cast(auto vec)
+{
+    using target_t = simd_vector<T, simd_vector_size_v<decltype(vec)>>;
+    return [&]<size_t... Is>(std::index_sequence<Is...>)
+    {
+        return target_t{ static_cast<T>(vec[Is])... };
+    }(std::make_index_sequence<simd_vector_size_v<decltype(vec)>>{});
 }
 
 enum class mixin_options
@@ -338,32 +437,6 @@ struct constant_value;
 // Helper to check if all types are constant values
 template <typename... Args>
 constexpr bool all_constant_values = (is_constant_value<Args> && ...);
-
-// Apply wrapper - takes function as template parameter for true compile-time evaluation
-template <auto Func>
-struct apply_wrapper
-{
-    static constexpr auto func = Func;
-
-    template <typename... Args>
-    constexpr auto operator()(Args const&... args) const;
-
-    template <typename Rhs>
-    constexpr auto operator|(Rhs const&) const
-    {
-        return apply_wrapper<[](auto const&... args)
-                             {
-                                 return Rhs::func(func(args...));
-                             }>{};
-    }
-};
-
-// Convenience function for creating apply_wrapper instances
-template <auto Func>
-constexpr auto apply_values = apply_wrapper<Func>{};
-
-template <typename T>
-using unwrapped_type = std::remove_cvref_t<decltype(unwrap_value(std::declval<T>()))>;
 
 template <typename T>
 struct equals_mixin
@@ -681,9 +754,24 @@ struct runtime_value : mixins<Storage, runtime_value<Storage, Options>, Options>
     {
         return runtime_value<Storage, Options.untagged()>{ value };
     }
+
     constexpr operator value_t() const
     {
         return get();
+    }
+
+    template <typename other_t>
+    constexpr auto cast_to()
+    {
+        constexpr auto other = static_cast<other_t>(get());
+        return runtime_value<other_t, Options>{ other };
+    }
+
+    template <typename... options>
+    constexpr auto with_options()
+    {
+        using new_t = runtime_value<Storage, Options.template add_options<options...>()>;
+        return new_t{ value };
     }
 };
 
@@ -706,7 +794,7 @@ struct constant_value : mixins<Storage, constant_value<Storage, Value, Options>,
     constexpr constant_value(Input v)
     {
         static_assert(Input::is_constant, "Value must be constant");
-        static_assert(v == Value, "Value mismatch");
+        static_assert(static_cast<value_t>(v) == Value, "Value mismatch");
     }
 
     constexpr constant_value(const_init) {};
@@ -733,6 +821,20 @@ struct constant_value : mixins<Storage, constant_value<Storage, Value, Options>,
     constexpr operator value_t() const
     {
         return get();
+    }
+
+    template <typename other_t>
+    constexpr auto cast_to()
+    {
+        constexpr auto other = static_cast<other_t::value_t>(Value);
+        return constant_value<other_t, other, Options>{};
+    }
+
+    template <typename... options>
+    constexpr auto with_options()
+    {
+        using new_t = constant_value<Storage, Value, Options.template add_options<options...>()>;
+        return new_t{};
     }
 
     // Equality operator - be more specific to avoid ambiguity with !=
@@ -775,7 +877,17 @@ struct typed_invoke
     {
         return f(args...);
     }
+
+    template <typename F>
+    static constexpr auto call(F const& f, ConcreteTypes... args)
+    {
+        return f(args...);
+    }
 };
+
+template <typename Storage, auto Value, auto Options>
+    requires(is_options<decltype(Options)>)
+struct c_value;
 
 template <auto Func>
 template <typename... Args>
@@ -801,7 +913,14 @@ constexpr auto apply_wrapper<Func>::operator()(Args const&... args) const
     {
         // At least one argument is a c_value, so we want to return a c_value
         const auto result = typed_invoke<unwrapped_type<Args>...>::call(func, unwrap_value(args)...);
-        return runtime_value<result_type>{ unwrap_value(result) };
+        if constexpr (maybe_constant_value<decltype(result)>)
+        {
+            return result;
+        }
+        else
+        {
+            return c_value{ unwrap_value(result) };
+        }
     }
     else
     {
@@ -883,6 +1002,7 @@ template <typename Storage, auto Value, auto Options = default_options>
     requires(is_options<decltype(Options)>)
 struct c_value : make_c_value_type<Storage, Value, Options>
 {
+    using type = make_c_value_type<Storage, Value, Options>;
 };
 
 template <is_constant_value Input, auto options = Input::options>
@@ -935,6 +1055,20 @@ constexpr void tagged_value_assert_impl(bool condition, const char*, size_t, con
 template <auto V, auto Options = default_options>
     requires(is_options<decltype(Options)>)
 constexpr auto cv{ c_value<std::remove_cvref_t<decltype(V)>, V, Options>{} };
+
+// @TODO dont do this
+template <auto V, auto Options = default_options>
+    requires(is_options<decltype(Options)>)
+constexpr auto _cv{ c_value<std::remove_cvref_t<decltype(V)>, V, Options>{} };
+
+template <typename T>
+constexpr auto cv_cast(auto value)
+{
+    return apply_values<[](auto v)
+                        {
+                            return static_cast<T>(v);
+                        }>(value);
+}
 
 constexpr auto callable_opts = options{ no_tag{}, cv<mixin_options::callable> };
 
@@ -1208,6 +1342,7 @@ consteval auto matching_type_index_impl()
 {
     if constexpr (I >= std::tuple_size_v<Tuple>)
     {
+        static_assert(std::is_same_v<decltype(Spec), void>, "Spec is:");
         static_assert(false, "No matching type found in tuple.");
         return -1;
     };
@@ -1241,6 +1376,8 @@ template <is_mixin_option auto Mixin, typename... PropertySpecs>
 struct properties_impl
 {
     static constexpr auto is_properties = true;
+
+    static constexpr auto specs = std::tuple<PropertySpecs...>{};
 
     template <auto parent_tag>
     using as_subproperties_of = properties_impl<Mixin, subproperty_cast_t<PropertySpecs, parent_tag>...>;
@@ -1478,23 +1615,6 @@ constexpr auto make_properties(is_mixin_option auto mixin, is_tag_spec auto... s
 
 template <auto... Values>
 using properties = decltype(make_properties(Values...));
-
-// @TODO this also works...
-// template <auto... Args>
-// struct foo;
-
-// template <is_options auto options, is_tag_spec auto... Specs>
-// struct foo<options, Specs...>
-// {
-// };
-
-// template <is_tag_spec auto... Specs>
-//     requires(!is_options<std::remove_cvref_t<decltype(Specs)>> && ...)
-// struct foo<Specs...> : foo<default_options, Specs...>
-// {
-// };
-
-// using a               = foo<spec_1>;
 
 template <typename Base>
 struct mixin : Base

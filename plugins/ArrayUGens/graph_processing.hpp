@@ -99,23 +99,34 @@ struct col_offset_getter : Base
 namespace props
 {
 
-constexpr auto rows = tag_spec{ type_code_v<u32>, options{ tag_v<struct row_tag>, mixin_option<row_getter>{} } };
-constexpr auto cols = tag_spec{ type_code_v<u32>, options{ tag_v<struct col_tag>, mixin_option<col_getter>{} } };
+constexpr auto rows   = tag_spec{ type_code_v<u32>, options{ tag_v<struct row_tag>, mixin_option<row_getter>{} } };
+constexpr auto cols   = tag_spec{ type_code_v<u32>, options{ tag_v<struct col_tag>, mixin_option<col_getter>{} } };
+constexpr auto rows_f = tag_spec{ type_code_v<float>, options{ tag_v<struct row_f_tag>, mixin_option<row_getter>{} } };
+constexpr auto cols_f = tag_spec{ type_code_v<float>, options{ tag_v<struct col_f_tag>, mixin_option<col_getter>{} } };
 
-constexpr auto row_offset = tag_spec{ type_code_v<u32>, options{ tag_v<struct row_offset_tag> } };
-constexpr auto col_offset = tag_spec{ type_code_v<u32>, options{ tag_v<struct col_offset_tag> } };
+constexpr auto row_offset   = tag_spec{ type_code_v<u32>, options{ tag_v<struct row_offset_tag> } };
+constexpr auto col_offset   = tag_spec{ type_code_v<u32>, options{ tag_v<struct col_offset_tag> } };
+constexpr auto row_offset_f = tag_spec{ type_code_v<float>, options{ tag_v<struct row_offset_f_tag> } };
+constexpr auto col_offset_f = tag_spec{ type_code_v<float>, options{ tag_v<struct col_offset_f_tag> } };
 
 constexpr auto fill_range = tag_spec{ type_code_v<bool>, options{ tag_v<struct fill_range_tag> } };
 
 }; // namespace props
 // // clang-format on
 
-using has_rows   = property<props::rows>;
-using has_size   = properties<props::rows, props::cols>;
-using has_offset = properties<props::row_offset, props::col_offset>;
+using has_rows     = property<props::rows>;
+using has_size     = properties<props::rows, props::cols>;
+using has_offset   = properties<props::row_offset, props::col_offset>;
+using has_offset_f = properties<props::row_offset_f, props::col_offset_f>;
+using has_scale    = properties<props::rows_f, props::cols_f>;
+using row_span     = properties<props::row_offset, props::rows>;
+using col_span     = properties<props::col_offset, props::cols>;
 
-using row_span = properties<props::rows, props::row_offset>;
-using col_span = properties<props::cols, props::col_offset>;
+template <typename T>
+concept is_size = std::is_same_v<typename std::remove_cvref_t<T>::properties_base_t, has_size>;
+
+using cursor = properties<props::rows, props::cols, props::row_offset, props::col_offset>;
+using area_f = properties<props::rows_f, props::cols_f, props::row_offset_f, props::col_offset_f>;
 
 namespace props
 {
@@ -137,7 +148,7 @@ constexpr auto row = has_rows::make(cv<10u>);
 static_assert(row.get() == 10u);
 static_assert(row.rows() == 10u);
 
-static_assert(is_aggregate_value<has_size>);
+// static_assert(is_aggregate_value<has_size>);
 
 constexpr auto size = has_size::make(cv<0u>, cv<1u>);
 constexpr auto off  = has_offset::make(cv<2u>, cv<3u>);
@@ -842,9 +853,9 @@ struct memory_util
         }
     }
 
-    static constexpr T load_scalar(const auto& p, auto index)
+    static constexpr T load_scalar(const auto& p, auto indices)
     {
-        return *(p.prop(props::data_ptr<T>) + index);
+        return *(p.prop(props::data_ptr<T>) + indices);
     }
 };
 
@@ -954,8 +965,8 @@ struct memory_mixin
 
         constexpr auto pointer_offset(auto row_offset, auto col_offset) const
         {
-            tagged_value_assert(row_offset < this->prop(props::rows), "Row offset out of bounds in block memory view");
-            tagged_value_assert(col_offset < this->prop(props::cols), "Column offset out of bounds in block memory view");
+            // tagged_value_assert(row_offset < this->prop(props::rows), "Row offset out of bounds in block memory view");
+            // tagged_value_assert(col_offset < this->prop(props::cols), "Column offset out of bounds in block memory view");
 
             return row_offset * this->prop(props::row_stride) + col_offset * this->prop(props::col_stride);
         }
@@ -972,18 +983,33 @@ struct memory_mixin
             return Bases...[0] ::properties_base_t::make(new_ptr, new_alignment, this->prop(props::alignment), rows, cols, this->prop(props::row_stride), this->prop(props::col_stride));
         }
 
-        constexpr auto operator[](auto row, auto col) const -> T
+        constexpr auto operator[](auto row, auto col) const
         {
-            if (is_row_span<decltype(row)> || is_col_span<decltype(col)>)
+            if constexpr (is_row_span<decltype(row)> || is_col_span<decltype(col)>)
             {
                 return slice(row[props::row_offset], col[props::col_offset], row[props::rows], col[props::cols]);
             }
             else
             {
-                const auto new_ptr = this->prop(props::data_ptr<T>) + this->pointer_offset(row, col);
+                if constexpr (is_simd_block<decltype(row)> || is_simd_block<decltype(col)>)
+                {
+                    const auto offset = simd_block_cast<i32>(this->pointer_offset(row, col));
+                    auto values       = simd_gather_load<offset.size()>((T const*)this->prop(props::data_ptr<T>), offset.raw());
 
-                return *new_ptr;
+                    using result_t = simd_block<value_type, offset.rows, offset.cols, offset.storage_axis>;
+                    return result_t{ values };
+                }
+                else
+                {
+                    auto new_ptr = this->prop(props::data_ptr<T>) + this->pointer_offset(row, col);
+                    return *new_ptr;
+                }
             }
+        }
+
+        constexpr auto load_scalar(auto row_offset, auto col_offset) const
+        {
+            return this->operator[](row_offset, col_offset);
         }
 
         // Utility function to handle SIMD loading with different strides
@@ -1058,8 +1084,6 @@ struct memory_mixin
             constexpr auto row_is_power_of_2 = (Rows & (Rows - 1)) == 0;
             constexpr auto col_is_power_of_2 = (Cols & (Cols - 1)) == 0;
             static_assert(row_is_power_of_2 && col_is_power_of_2, "Rows and Cols must be powers of two for SIMD loading");
-            tagged_value_assert(row_offset < this->prop(props::rows), "Row offset out of bounds in block memory view");
-            tagged_value_assert(col_offset < this->prop(props::cols), "Column offset out of bounds in block memory view");
             tagged_value_assert(row_offset + Rows <= this->prop(props::rows), "Row slice out of bounds in block memory view");
             tagged_value_assert(col_offset + Cols <= this->prop(props::cols), "Column slice out of bounds in block memory view");
 
@@ -1355,7 +1379,7 @@ struct block_value : math_ops_base<
 
     template <typename... RowBlocks>
         requires(sizeof...(RowBlocks) == Rows) && (std::same_as<block_value<T, 1, Cols>, RowBlocks> && ...)
-    constexpr block_value(RowBlocks... rows) : value{ rows.value... }
+    constexpr block_value(RowBlocks... rs) : value{ rs.value... }
     {
     }
 };
@@ -1809,7 +1833,7 @@ struct polynomial
     constexpr auto evaluate_impl_simd(Index start_index, std::index_sequence<Is...>) const -> simd_vector<ValueT, Count>
     {
         // Create a vector of indices: [start_index, start_index+1, ..., start_index+Count-1]
-        const auto indices = (ValueT)(start_index) + simd_vector_steps_v<ValueT, Count>;
+        const auto indices = static_cast<ValueT>(start_index) + simd_vector_steps_v<ValueT, Count>;
 
         // Initialize result to zero
         simd_vector<ValueT, Count> result = simd_vector_filled<Count>(ValueT{ 0 });

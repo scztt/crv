@@ -223,7 +223,7 @@ set(WARNING_FLAGS
     -Woverloaded-virtual
     -Wredundant-decls
     -Wshadow
-    -Wsign-conversion
+    # -Wsign-conversion  # Disabled - too many false positives with template metaprogramming
     -Wsign-promo
     -Wstrict-null-sentinel
     -Wstrict-overflow=5
