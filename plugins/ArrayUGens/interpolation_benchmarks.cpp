@@ -6,6 +6,7 @@
 #include <meta_iterator.hpp>
 #include <node_syntax.hpp>
 #include <overload.hpp>
+#include <string_conversions.hpp>
 #include <util/Macros.h>
 #include <util/transformations.hpp>
 
@@ -17,8 +18,10 @@ THIRD_PARTY_INCLUDES_BEGIN
 #include <cstdint>
 #include <cstring>
 #include <kfr/kfr.h>
-#include <memory>
 THIRD_PARTY_INCLUDES_END
+
+#include <iostream>
+#include <memory>
 
 // ==============================================================================
 //                     INTERPOLATION BENCHMARK DATA & GRAPH SETUP
@@ -46,20 +49,10 @@ struct apply_shape_visitor
 };
 
 // Visitor struct for graph processing
-template <typename InputsTuple, size_t rows, size_t cols>
+template <typename InputsTuple, bool debug_v = true>
 struct benchmark_graph_visitor
 {
     InputsTuple inputs;
-    size_t row_offset;
-    size_t col_offset;
-
-    // Position input handling
-    template <typename T>
-        requires(std::is_same_v<std::remove_cvref_t<T>, nodes::cursor_input_tag>)
-    auto operator()(T) const
-    {
-        return cursor::make(cv<rows>, cv<cols>, row_offset, col_offset);
-    }
 
     // Input node with index
     template <typename V>
@@ -83,7 +76,18 @@ struct benchmark_graph_visitor
         requires(std::is_invocable_v<std::remove_cvref_t<F>, Is...>)
     __attribute__((always_inline)) auto operator()(F value, Is... input_values) const
     {
-        return value(input_values...);
+        if constexpr (debug_v)
+        {
+            // Debug output
+            auto result = value(input_values...);
+            INFO("Node: " << typeid(F).name() << " with inputs produced result with value: " << result);
+
+            return result;
+        }
+        else
+        {
+            return value(input_values...);
+        }
     }
 
     // Everything else - constants and values
@@ -104,10 +108,10 @@ auto with_shape(auto&& g)
     return visit_flow_transform(apply_shape_visitor<options>{}, std::forward<decltype(g)>(g));
 }
 
-template <size_t rows, size_t cols>
-auto make_visitor(auto const& inputs, size_t row_offset, size_t col_offset)
+auto run_graph(auto const& inputs, auto const& graph, is_constant_value auto rows, is_constant_value auto cols)
 {
-    return benchmark_graph_visitor<std::remove_cvref_t<decltype(inputs)>, rows, cols>{ inputs, row_offset, col_offset };
+    auto visitor = benchmark_graph_visitor<std::remove_cvref_t<decltype(inputs)>, true>{ inputs };
+    return visit_flow(visitor, with_shape<rows, cols>(graph));
 }
 
 // ==============================================================================
@@ -121,6 +125,7 @@ constexpr auto audio_in_1 = tag_spec{ type_code_v<block_memory<float>>, options{
 constexpr auto audio_in_2 = tag_spec{ type_code_v<block_memory<float>>, options{ tag_v<struct audio_in_2_tag> } };
 constexpr auto multiplier = tag_spec{ type_code_v<float>, options{ tag_v<struct multiplier_tag> } };
 constexpr auto scale      = tag_spec{ type_code_v<has_scale>, options{ tag_v<struct scale_tag> } };
+constexpr auto cursor     = tag_spec{ type_code_v<::cursor>, options{ tag_v<struct cursor_tag> } };
 }; // namespace inputs
 
 // Actual interpolation graph - replicating the working version
@@ -130,7 +135,7 @@ __attribute__((noinline)) auto create_interpolation_graph()
     using namespace nodes;
 
     // Same working graph structure
-    constexpr auto cursor = n::cursor();
+    constexpr auto cursor = n::input(inputs::cursor);
     constexpr auto scale  = n::input(inputs::scale);
 
     // Create blocks of row and column indices using the utility functions
@@ -157,7 +162,7 @@ __attribute__((noinline)) auto create_interpolation_graph()
 // Test 1: Simple manual construction (baseline)
 // __attribute__((noinline)) auto test_manual_simd_construction(float start, float step)
 // {
-//     simd_block<float, 4, 4, axis::col> result{};
+//     simd::block<float, 4, 4, axis::col> result{};
 
 //     // Manual unroll - what the compiler should ideally generate
 //     result.set(cv<0>, cv<0>, start + 0.0 * step);
@@ -186,7 +191,7 @@ __attribute__((noinline)) auto create_interpolation_graph()
 // // Test 2: Using iterated_make with our new 4x4 unroll path
 // __attribute__((noinline)) auto test_iterated_make_4x4_unroll(float start, float step)
 // {
-//     return iterated_make<simd_block<float, 4, 4, axis::col>, 4, 4>(
+//     return iterated_make<simd::block<float, 4, 4, axis::col>, 4, 4>(
 //         [=]<size_t r, size_t c>()
 //         {
 //             return start + static_cast<float>(r * 4 + c) * step;
@@ -201,7 +206,7 @@ __attribute__((noinline)) auto create_interpolation_graph()
 // // Test 3: Using iterated_make but force it to use the old iterated_call path
 // __attribute__((noinline)) auto test_iterated_make_with_iterated_call(float start, float step)
 // {
-//     simd_block<float, 4, 4, axis::col> result{};
+//     simd::block<float, 4, 4, axis::col> result{};
 
 //     // Force use of iterated_call by calling it directly
 //     iterated_call<4, 4>(
@@ -216,7 +221,7 @@ __attribute__((noinline)) auto create_interpolation_graph()
 // // Test 4: Different size to test the fallback path (3x3 should use iterated_call)
 // __attribute__((noinline)) auto test_iterated_make_3x3_fallback(float start, float step)
 // {
-//     return iterated_make<simd_block<float, 3, 3, axis::col>, 3, 3>(
+//     return iterated_make<simd::block<float, 3, 3, axis::col>, 3, 3>(
 //         [=]<size_t r, size_t c>()
 //         {
 //             return start + static_cast<float>(r * 3 + c) * step;
@@ -226,7 +231,7 @@ __attribute__((noinline)) auto create_interpolation_graph()
 // // Test 5: Using KFR's native operations - direct comparison
 // __attribute__((noinline)) auto test_kfr_native_construction(float start, float step)
 // {
-//     simd_block<float, 4, 4, axis::col> result{};
+//     simd::block<float, 4, 4, axis::col> result{};
 
 //     // Use KFR's native vector operations to fill the block
 //     constexpr size_t N = 16;
@@ -241,13 +246,13 @@ __attribute__((noinline)) auto create_interpolation_graph()
 //     // Compute values: start + indices * step using KFR operations
 //     kfr::univector<float, N> values = start + indices * step;
 
-//     // Copy directly to simd_block's raw storage
+//     // Copy directly to simd::block's raw storage
 //     std::memcpy(result.mutable_raw(), values.data(), N * sizeof(float));
 
 //     return result;
 // }
 
-// // Test 6: Pure KFR vector operations (no simd_block wrapper)
+// // Test 6: Pure KFR vector operations (no simd::block wrapper)
 // __attribute__((noinline)) auto test_kfr_pure_vector(float start, float step)
 // {
 //     constexpr size_t N = 16;
@@ -263,36 +268,36 @@ __attribute__((noinline)) auto create_interpolation_graph()
 //     return start + indices * step;
 // }
 
-// // Test 8: Atomic simd_block operations (most fundamental)
-// __attribute__((noinline)) auto test_simd_block_atomic(float start, float step)
+// // Test 8: Atomic simd::block operations (most fundamental)
+// __attribute__((noinline)) auto test_simd::block_atomic(float start, float step)
 // {
-//     simd_block<float, 1, 4, axis::col> row_steps{ { 0.0, 1.0, 2.0, 3.0 } };
-//     simd_block<float, 4, 1, axis::row> col_steps{ { 0.0, 4.0, 8.0, 12.0 } };
+//     simd::block<float, 1, 4, axis::col> row_steps{ { 0.0, 1.0, 2.0, 3.0 } };
+//     simd::block<float, 4, 1, axis::row> col_steps{ { 0.0, 4.0, 8.0, 12.0 } };
 //     auto indices = broadcast_add(row_steps, col_steps); // Now we have this!
 //     auto result  = indices * step + start;
 //     return result;
 // }
 
 // // Test 9: Most primitive operations (what we'd need to implement)
-// __attribute__((noinline)) auto test_simd_block_primitive(float start, float step)
+// __attribute__((noinline)) auto test_simd::block_primitive(float start, float step)
 // {
-//     // What we really need at the simd_block level:
+//     // What we really need at the simd::block level:
 
 //     // 1. Create identity operations
-//     auto zeros = simd_block<float, 4, 4, axis::col>{ 0.0 }; // Fill with constant
+//     auto zeros = simd::block<float, 4, 4, axis::col>{ 0.0 }; // Fill with constant
 
 //     // 2. Row-wise sequential: [0,1,2,3] broadcast to all rows
-//     // auto row_seq = simd_block_row_sequence<float, 4, 4>();
+//     // auto row_seq = simd::block_row_sequence<float, 4, 4>();
 
 //     // 3. Column-wise offsets: [0,4,8,12] broadcast to all columns
-//     // auto col_offsets = simd_block_col_sequence<float, 4, 4>() * 4.0;
+//     // auto col_offsets = simd::block_col_sequence<float, 4, 4>() * 4.0;
 
 //     // 4. Combine and compute
 //     // auto indices = row_seq + col_offsets;
 //     // auto result = indices * step + start;
 
 //     // For now, fall back to manual construction to show the pattern
-//     simd_block<float, 4, 4, axis::col> result{ { start + 0 * step, start + 1 * step, start + 2 * step, start + 3 * step },
+//     simd::block<float, 4, 4, axis::col> result{ { start + 0 * step, start + 1 * step, start + 2 * step, start + 3 * step },
 //                                                { start + 4 * step, start + 5 * step, start + 6 * step, start + 7 * step },
 //                                                { start + 8 * step, start + 9 * step, start + 10 * step, start + 11 * step },
 //                                                { start + 12 * step, start + 13 * step, start + 14 * step, start + 15 * step } };
@@ -301,7 +306,7 @@ __attribute__((noinline)) auto create_interpolation_graph()
 // }
 
 // // Test 9: Using the existing steps functions + broadcasting (cleanest)
-// __attribute__((noinline)) auto test_simd_block_steps_broadcast(float start, float step)
+// __attribute__((noinline)) auto test_simd::block_steps_broadcast(float start, float step)
 // {
 //     // Use the existing interpolation utility functions - both with axis::col
 //     auto row_steps = interpolation::steps_col<float, 1, 4>(0.0, 1.0); // [0,1,2,3] as 1×4, axis::col
@@ -376,8 +381,7 @@ __attribute__((noinline)) auto naive_interpolation_throughput(const float* audio
 }
 
 // SIMD throughput test - uses fixed 4-column SIMD blocks like the working tests
-template <size_t simd_cols>
-__attribute__((noinline)) auto simd_interpolation_throughput(const float* audio_data, float* audio_data_out, size_t sample_count, float interpolation_factor)
+__attribute__((noinline)) auto simd_interpolation_throughput(const float* audio_data, float* audio_data_out, size_t sample_count, float interpolation_factor, is_constant_value_of<u32> auto simd_rows, is_constant_value_of<u32> auto simd_cols)
 {
     // Convert audio data to float for compatibility
     // Create block memory wrapper
@@ -393,11 +397,10 @@ __attribute__((noinline)) auto simd_interpolation_throughput(const float* audio_
         float row_offset = cv<0>;
         float col_offset = processed;
 
-        using inputs_t    = properties<inputs::audio_in_1, inputs::scale>;
-        auto graph_inputs = inputs_t::make(memory, has_scale::make(interpolation_factor, interpolation_factor));
+        using inputs_t    = properties<inputs::cursor, inputs::audio_in_1, inputs::scale>;
+        auto graph_inputs = inputs_t::make(cursor::make(simd_rows, simd_cols, row_offset, col_offset), memory, has_scale::make(interpolation_factor, interpolation_factor));
 
-        auto visitor      = make_visitor<1, simd_cols>(graph_inputs, static_cast<size_t>(row_offset), static_cast<size_t>(col_offset));
-        auto block_result = visit_flow(visitor, with_shape<1, simd_cols>(graph));
+        auto block_result = run_graph(graph_inputs, graph, simd_rows, simd_cols);
 
         for (size_t i = 0; i < simd_cols; ++i)
         {
@@ -409,10 +412,9 @@ __attribute__((noinline)) auto simd_interpolation_throughput(const float* audio_
 }
 
 // Benchmark wrapper functions - all use 4-column SIMD blocks for now
-template <size_t simd_cols>
-__attribute__((noinline)) auto benchmark_simd_throughput(const float* audio_data, float* audio_out_data, size_t sample_count, float factor)
+__attribute__((noinline)) auto benchmark_simd_throughput(const float* audio_data, float* audio_out_data, size_t sample_count, float factor, is_constant_value_of<u32> auto simd_cols)
 {
-    return simd_interpolation_throughput<simd_cols>(audio_data, audio_out_data, sample_count, factor);
+    return simd_interpolation_throughput(audio_data, audio_out_data, sample_count, factor, cv<1u>, simd_cols);
 }
 
 // ==============================================================================
@@ -445,32 +447,32 @@ TEST_CASE("Interpolation Throughput Benchmarks", "[benchmark][interpolation][thr
 
         BENCHMARK("SIMD 1×1 Interpolation")
         {
-            return benchmark_simd_throughput<1>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, INTERP_FACTOR);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, INTERP_FACTOR, cv<1u>);
         };
 
         BENCHMARK("SIMD 1×2 Interpolation")
         {
-            return benchmark_simd_throughput<2>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, INTERP_FACTOR);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, INTERP_FACTOR, cv<2u>);
         };
 
         BENCHMARK("SIMD 1×4 Interpolation")
         {
-            return benchmark_simd_throughput<4>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, INTERP_FACTOR);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, INTERP_FACTOR, cv<4u>);
         };
 
         BENCHMARK("SIMD 1×8 Interpolation")
         {
-            return benchmark_simd_throughput<8>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, INTERP_FACTOR);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, INTERP_FACTOR, cv<8u>);
         };
 
         BENCHMARK("SIMD 1×16 Interpolation")
         {
-            return benchmark_simd_throughput<16>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, INTERP_FACTOR);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, INTERP_FACTOR, cv<16u>);
         };
 
         BENCHMARK("SIMD 1×32 Interpolation")
         {
-            return benchmark_simd_throughput<32>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, INTERP_FACTOR);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, INTERP_FACTOR, cv<32u>);
         };
     }
 
@@ -483,22 +485,22 @@ TEST_CASE("Interpolation Throughput Benchmarks", "[benchmark][interpolation][thr
 
         BENCHMARK("0.5x Downsampling - SIMD 1×1")
         {
-            return benchmark_simd_throughput<1>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 0.5);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 0.5, cv<1u>);
         };
 
         BENCHMARK("0.5x Downsampling - SIMD 1×4")
         {
-            return benchmark_simd_throughput<4>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 0.5);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 0.5, cv<4u>);
         };
 
         BENCHMARK("0.5x Downsampling - SIMD 1×16")
         {
-            return benchmark_simd_throughput<16>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 0.5);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 0.5, cv<16u>);
         };
 
         BENCHMARK("0.5x Downsampling - SIMD 32")
         {
-            return benchmark_simd_throughput<32>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 0.5);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 0.5, cv<32u>);
         };
 
         BENCHMARK("2.0x Upsampling - Naive")
@@ -508,22 +510,22 @@ TEST_CASE("Interpolation Throughput Benchmarks", "[benchmark][interpolation][thr
 
         BENCHMARK("2.0x Upsampling - SIMD 1×1")
         {
-            return benchmark_simd_throughput<1>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 2.0);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 2.0, cv<1u>);
         };
 
         BENCHMARK("2.0x Upsampling - SIMD 1×4")
         {
-            return benchmark_simd_throughput<4>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 2.0);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 2.0, cv<4u>);
         };
 
         BENCHMARK("2.0x Upsampling - SIMD 1×16")
         {
-            return benchmark_simd_throughput<16>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 2.0);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 2.0, cv<16u>);
         };
 
         BENCHMARK("2.0x Upsampling - SIMD 32")
         {
-            return benchmark_simd_throughput<32>(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 2.0);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 2.0, cv<32u>);
         };
     }
 }
@@ -549,10 +551,10 @@ TEST_CASE("Interpolation Correctness", "[test][interpolation]")
     constexpr float FACTOR        = 1.0;
 
     naive_interpolation_throughput(test_data.get(), test_data_out_naive.get(), SAMPLE_COUNT, FACTOR);
-    benchmark_simd_throughput<1>(test_data.get(), test_data_out_simd_1.get(), SAMPLE_COUNT, FACTOR);
-    benchmark_simd_throughput<2>(test_data.get(), test_data_out_simd_2.get(), SAMPLE_COUNT, FACTOR);
-    benchmark_simd_throughput<4>(test_data.get(), test_data_out_simd_4.get(), SAMPLE_COUNT, FACTOR);
-    benchmark_simd_throughput<16>(test_data.get(), test_data_out_simd_16.get(), SAMPLE_COUNT, FACTOR);
+    benchmark_simd_throughput(test_data.get(), test_data_out_simd_1.get(), SAMPLE_COUNT, FACTOR, cv<1u>);
+    benchmark_simd_throughput(test_data.get(), test_data_out_simd_2.get(), SAMPLE_COUNT, FACTOR, cv<2u>);
+    benchmark_simd_throughput(test_data.get(), test_data_out_simd_4.get(), SAMPLE_COUNT, FACTOR, cv<4u>);
+    benchmark_simd_throughput(test_data.get(), test_data_out_simd_16.get(), SAMPLE_COUNT, FACTOR, cv<16u>);
 
     // Results should be very close (within floating point precision)
     constexpr auto compare = [](auto a, auto b)
@@ -569,138 +571,3 @@ TEST_CASE("Interpolation Correctness", "[test][interpolation]")
     CHECK(compare(test_data_out_naive.get(), test_data_out_simd_4.get()) < 1e-5);
     CHECK(compare(test_data_out_naive.get(), test_data_out_simd_16.get()) < 1e-5);
 }
-
-// // Benchmark just the component functions for assembly analysis
-// __attribute__((noinline)) auto benchmark_steps_generation()
-// {
-//     using namespace nodes;
-
-//     constexpr auto col_steps = n::steps<float, axis::col>(cv<0>, cv<1.0>, cv<4>);
-//     constexpr auto graph     = make_graph(col_steps);
-
-//     // Minimal inputs for steps generation
-//     using dummy_inputs_t = std::tuple<>;
-//     auto inputs          = std::make_tuple();
-
-//     return visit_flow(make_visitor<1, 4>(inputs, 0, 0), with_shape<1, 4>(graph));
-// }
-
-// __attribute__((noinline)) auto benchmark_indices_computation()
-// {
-//     using namespace nodes;
-
-//     constexpr auto row_positions = n::steps<float, axis::col>(cv<0>, cv<0>, cv<4>);
-//     constexpr auto col_positions = n::steps<float, axis::col>(cv<0>, cv<1.0>, cv<4>);
-//     constexpr auto indices       = n::compute_interpolation_indices(row_positions, col_positions);
-//     constexpr auto graph         = make_graph(indices);
-
-//     using dummy_inputs_t = std::tuple<>;
-//     auto inputs          = std::make_tuple();
-
-//     return visit_flow(make_visitor<1, 4>(inputs, 0, 0), with_shape<1, 4>(graph));
-// }
-
-// // ==============================================================================
-// //                    REAL INTERPOLATION GRAPH BENCHMARKS
-// // ==============================================================================
-
-// TEST_CASE("Real interpolation graph benchmarks - Full pipeline", "[benchmark][interpolation][graph]")
-// {
-//     SECTION("Complete interpolation pipeline")
-//     {
-//         BENCHMARK("Full interpolation - scale=1.0")
-//         {
-//             return benchmark_full_interpolation_scale_1_0();
-//         };
-
-//         BENCHMARK("Full interpolation - scale=0.5 (fractional)")
-//         {
-//             return benchmark_full_interpolation_scale_0_5();
-//         };
-
-//         BENCHMARK("Multiple positions throughput")
-//         {
-//             return benchmark_multiple_positions_throughput();
-//         };
-//     }
-
-//     SECTION("Component benchmarks for assembly analysis")
-//     {
-//         BENCHMARK("Steps generation")
-//         {
-//             return benchmark_steps_generation();
-//         };
-
-//         BENCHMARK("Indices computation")
-//         {
-//             return benchmark_indices_computation();
-//         };
-//     }
-// }
-
-// TEST_CASE("Interpolation scaling benchmarks", "[benchmark][interpolation][scaling]")
-// {
-//     SECTION("Different scale values")
-//     {
-//         BENCHMARK("Scale 1.0 (integer positions)")
-//         {
-//             return benchmark_full_interpolation_scale_1_0();
-//         };
-
-//         BENCHMARK("Scale 0.5 (fractional positions)")
-//         {
-//             return benchmark_full_interpolation_scale_0_5();
-//         };
-
-//         BENCHMARK("Scale 2.0 (wide spacing)")
-//         {
-//             constexpr size_t memory_size = 64;
-//             std::array<float, memory_size> input_data;
-//             for (size_t i = 0; i < memory_size; ++i)
-//             {
-//                 input_data[i] = static_cast<float>(i + 1);
-//             }
-
-//             const auto memory_1     = block_memory<float>::make(input_data.data(), cv<0>, cv<8>, cv<8>, cv<8>, cv<1>);
-//             const auto memory_2     = block_memory<float>::make(input_data.data(), cv<0>, cv<8>, cv<8>, cv<8>, cv<1>);
-//             const float multiplier = 1.0;
-
-//             using inputs_t = properties<inputs::audio_in_1, inputs::audio_in_2, inputs::multiplier, inputs::scale>;
-//             auto inputs    = inputs_t::make(memory_1, memory_2, multiplier, has_scale::make(cv<2.0>, cv<2.0>));
-
-//             const auto graph = create_interpolation_graph();
-
-//             return visit_flow(make_visitor<1, 4>(inputs, 0, 0), with_shape<1, 4>(graph));
-//         };
-//     }
-// }
-
-// // ==============================================================================
-// //                      INTERPOLATION VS NON-INTERPOLATION COMPARISON
-// // ==============================================================================
-
-// TEST_CASE("Performance comparison benchmarks", "[benchmark][interpolation][comparison]")
-// {
-//     SECTION("Interpolation vs direct access")
-//     {
-//         BENCHMARK("Direct memory access (no interpolation)")
-//         {
-//             constexpr size_t memory_size = 16;
-//             std::array<float, memory_size> input_data;
-//             for (size_t i = 0; i < memory_size; ++i)
-//             {
-//                 input_data[i] = static_cast<float>(i + 1);
-//             }
-
-//             const auto memory = block_memory<float>::make(input_data.data(), cv<0>, cv<4>, cv<4>, cv<4>, cv<1>);
-
-//             // Direct load without interpolation
-//             return memory.template load_simd<1, 4>(0, 0);
-//         };
-
-//         BENCHMARK("Bilinear interpolation (full pipeline)")
-//         {
-//             return benchmark_full_interpolation_scale_0_5(); // Uses interpolation
-//         };
-//     }
-// }

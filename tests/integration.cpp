@@ -8,6 +8,8 @@ THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 THIRD_PARTY_INCLUDES_END
 
+#include <numeric>
+
 using namespace Catch::Matchers;
 using namespace digraph;
 
@@ -121,10 +123,10 @@ TEST_CASE("Complex Graph with SIMD Operations", "[integration][complex]")
         // Process in 8-element SIMD blocks
         for (size_t offset = 0; offset < 24; offset += 8)
         {
-            auto simd_block = block_memory<float>::make(input_data.data() + offset, cv<0>, cv<8>, cv<8>, cv<8>, cv<1>).load_simd<1, 8>(cv<0>, cv<0>);
+            auto block = block_memory<float>::make(input_data.data() + offset, cv<0>, cv<8>, cv<8>, cv<8>, cv<1>).load_simd<1, 8>(cv<0>, cv<0>);
 
             // Vectorized graph processor
-            auto vector_processor = [&simd_block](auto value, auto... inputs) -> float
+            auto vector_processor = [&block](auto value, auto... inputs) -> float
             {
                 if constexpr (sizeof...(inputs) == 0)
                 {
@@ -132,7 +134,7 @@ TEST_CASE("Complex Graph with SIMD Operations", "[integration][complex]")
                     float sum = 0.0f;
                     for (size_t i = 0; i < 8; ++i)
                     {
-                        sum += simd_block(0, i);
+                        sum += block(0, i);
                     }
                     return sum;
                 }
@@ -168,7 +170,7 @@ TEST_CASE("Cross-System Type Compatibility", "[integration][types]")
     SECTION("SIMD types work with graph system")
     {
         // Test that SIMD block types are compatible with graph processing
-        simd_block<float, 2, 2, axis::row> test_block{ { 1.0f, 2.0f }, { 3.0f, 4.0f } };
+        simd::block<float, 2, 2, axis::row> test_block{ { 1.0f, 2.0f }, { 3.0f, 4.0f } };
 
         // This tests type system compatibility
         constexpr auto node_a = make_node(cv<1>);

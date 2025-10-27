@@ -101,9 +101,9 @@ struct iterator_node
     }
 
     // Required by Iterator concept - returns a simple stub
-    simd_vector<int, row_step * col_step> get() const
+    simd::vector<int, row_step * col_step> get() const
     {
-        return simd_vector<int, row_step * col_step>(static_cast<int>(logical_row * row_step + logical_col * col_step));
+        return simd::vector<int, row_step * col_step>(static_cast<int>(logical_row * row_step + logical_col * col_step));
     }
 
     size_t get_call_count() const

@@ -1,4 +1,6 @@
 #include <graph_processing.hpp>
+#include <simd/block_operators.hpp>
+
 #include <meta_iterator.hpp>
 #include <util/Macros.h>
 
@@ -46,7 +48,7 @@ struct value_iterator
 // ==============================================================================
 
 // CASE 1: Perfect alignment - should generate single ldr q0, [x0]
-extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_perfect_aligned(const float* ptr)
+extern "C" __attribute__((noinline)) simd::block<float, 1, 4, axis::col> test_perfect_aligned(const float* ptr)
 {
     ASM_MARKER("test_perfect_aligned");
     auto block = block_memory<float>::make(ptr, cv<0>, cv<4>, cv<4>, cv<4>, cv<1>);
@@ -54,7 +56,7 @@ extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_per
 }
 
 // CASE 2: Known unaligned by 4 bytes - should generate efficient unaligned load
-extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_unaligned_by_4(const float* ptr)
+extern "C" __attribute__((noinline)) simd::block<float, 1, 4, axis::col> test_unaligned_by_4(const float* ptr)
 {
     ASM_MARKER("test_unaligned_by_4");
     auto block = block_memory<float>::make(ptr, cv<4>, cv<4>, cv<4>, cv<4>, cv<1>);
@@ -62,7 +64,7 @@ extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_una
 }
 
 // CASE 3: Known unaligned by 8 bytes - still compile-time known
-extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_unaligned_by_8(const float* ptr)
+extern "C" __attribute__((noinline)) simd::block<float, 1, 4, axis::col> test_unaligned_by_8(const float* ptr)
 {
     ASM_MARKER("test_unaligned_by_8");
     auto block = block_memory<float>::make(ptr, cv<8>, cv<4>, cv<4>, cv<4>, cv<1>);
@@ -70,7 +72,7 @@ extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_una
 }
 
 // CASE 4: Strided load with perfect alignment
-extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_strided_aligned(const float* ptr)
+extern "C" __attribute__((noinline)) simd::block<float, 1, 4, axis::col> test_strided_aligned(const float* ptr)
 {
     ASM_MARKER("test_strided_aligned");
     auto block = block_memory<float>::make(ptr, cv<0>, cv<4>, cv<4>, cv<4>, cv<2>);
@@ -78,7 +80,7 @@ extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_str
 }
 
 // CASE 5: Row broadcast (stride=0) - should generate dup v0.4s, w8
-extern "C" __attribute__((noinline)) simd_block<float, 4, 1, axis::col> test_row_broadcast(const float* ptr)
+extern "C" __attribute__((noinline)) simd::block<float, 4, 1, axis::col> test_row_broadcast(const float* ptr)
 {
     ASM_MARKER("test_row_broadcast");
     auto block = block_memory<float>::make(ptr, cv<0>, cv<4>, cv<4>, cv<0>, cv<1>);
@@ -86,7 +88,7 @@ extern "C" __attribute__((noinline)) simd_block<float, 4, 1, axis::col> test_row
 }
 
 // CASE 6: Column broadcast (stride=0) - broadcast down a column
-extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_col_broadcast(const float* ptr)
+extern "C" __attribute__((noinline)) simd::block<float, 1, 4, axis::col> test_col_broadcast(const float* ptr)
 {
     ASM_MARKER("test_col_broadcast");
     auto block = block_memory<float>::make(ptr, cv<0>, cv<4>, cv<4>, cv<4>, cv<0>);
@@ -94,7 +96,7 @@ extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_col
 }
 
 // CASE 7: 2x2 block operations
-extern "C" __attribute__((noinline)) simd_block<float, 2, 2, axis::col> test_2x2_broadcast(const float* ptr)
+extern "C" __attribute__((noinline)) simd::block<float, 2, 2, axis::col> test_2x2_broadcast(const float* ptr)
 {
     ASM_MARKER("test_2x2_broadcast");
     auto block = block_memory<float>::make(ptr, cv<0>, cv<4>, cv<4>, cv<0>, cv<0>);
@@ -102,7 +104,7 @@ extern "C" __attribute__((noinline)) simd_block<float, 2, 2, axis::col> test_2x2
 }
 
 // CASE 8: Runtime alignment - forces runtime checks
-extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_runtime_alignment(const float* ptr, size_t alignment)
+extern "C" __attribute__((noinline)) simd::block<float, 1, 4, axis::col> test_runtime_alignment(const float* ptr, size_t alignment)
 {
     ASM_MARKER("test_runtime_alignment");
     auto block = block_memory<float>::make(ptr, alignment, cv<4>, cv<4>, cv<4>, cv<1>);
@@ -110,7 +112,7 @@ extern "C" __attribute__((noinline)) simd_block<float, 1, 4, axis::col> test_run
 }
 
 // CASE 9: Larger vectors
-extern "C" __attribute__((noinline)) simd_block<float, 1, 8, axis::col> test_8_element_aligned(const float* ptr)
+extern "C" __attribute__((noinline)) simd::block<float, 1, 8, axis::col> test_8_element_aligned(const float* ptr)
 {
     ASM_MARKER("test_8_element_aligned");
     auto block = block_memory<float>::make(ptr, cv<0>, cv<4>, cv<8>, cv<8>, cv<1>);

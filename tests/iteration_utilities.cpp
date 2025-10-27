@@ -1,3 +1,4 @@
+#include "simd/block.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -8,11 +9,13 @@
 
 using namespace Catch::Matchers;
 
-TEST_CASE("Iteration Utilities - Basic simd_block Operations")
+TEST_CASE("Iteration Utilities - Basic block Operations")
 {
+    using namespace simd;
+
     SECTION("Coordinate Math Fill")
     {
-        simd_block<int, 2, 3, axis::row> coord_block;
+        block<int, 2, 3, axis::row> coord_block;
         iterated_call<2, 3>(
             [&](auto i, auto j)
             {
@@ -30,7 +33,7 @@ TEST_CASE("Iteration Utilities - Basic simd_block Operations")
 
     SECTION("Identity Matrix")
     {
-        simd_block<int, 2, 2, axis::row> identity_2x2;
+        block<int, 2, 2, axis::row> identity_2x2;
         iterated_call<2, 2>(
             [&](auto i, auto j)
             {
@@ -46,7 +49,7 @@ TEST_CASE("Iteration Utilities - Basic simd_block Operations")
 
     SECTION("Powers of 2")
     {
-        simd_block<int, 1, 4, axis::col> powers_block;
+        block<int, 1, 4, axis::col> powers_block;
         iterated_call<1, 4>(
             [&](auto i, auto j)
             {
@@ -62,7 +65,7 @@ TEST_CASE("Iteration Utilities - Basic simd_block Operations")
 
     SECTION("Transpose Pattern")
     {
-        simd_block<int, 3, 2, axis::row> transpose_pattern;
+        block<int, 3, 2, axis::row> transpose_pattern;
         iterated_call<3, 2>(
             [&](auto i, auto j)
             {
@@ -80,7 +83,7 @@ TEST_CASE("Iteration Utilities - Basic simd_block Operations")
 
     SECTION("Value Duplication")
     {
-        simd_block<int, 3, 1, axis::row> duplicated_row;
+        block<int, 3, 1, axis::row> duplicated_row;
         iterated_call<3, 1>(
             [&](auto i, auto j)
             {
@@ -96,9 +99,11 @@ TEST_CASE("Iteration Utilities - Basic simd_block Operations")
 
 TEST_CASE("Iteration Utilities - Pattern Generation")
 {
+    using namespace simd;
+
     SECTION("Checkerboard Pattern")
     {
-        simd_block<int, 4, 4, axis::row> checkerboard;
+        block<int, 4, 4, axis::row> checkerboard;
         iterated_call<4, 4>(
             [&](auto i, auto j)
             {
@@ -114,7 +119,7 @@ TEST_CASE("Iteration Utilities - Pattern Generation")
 
     SECTION("Horizontal Gradient")
     {
-        simd_block<double, 2, 4, axis::col> h_gradient;
+        block<double, 2, 4, axis::col> h_gradient;
         iterated_call<2, 4>(
             [&](auto i, auto j)
             {
@@ -132,7 +137,7 @@ TEST_CASE("Iteration Utilities - Pattern Generation")
 
     SECTION("Distance from Center")
     {
-        simd_block<double, 3, 3, axis::row> distance_block;
+        block<double, 3, 3, axis::row> distance_block;
         iterated_call<3, 3>(
             [&](auto i, auto j)
             {
@@ -150,7 +155,7 @@ TEST_CASE("Iteration Utilities - Pattern Generation")
 
     SECTION("Binary Pattern")
     {
-        simd_block<int, 4, 8, axis::col> binary_pattern;
+        block<int, 4, 8, axis::col> binary_pattern;
         iterated_call<4, 8>(
             [&](auto i, auto j)
             {
@@ -166,7 +171,7 @@ TEST_CASE("Iteration Utilities - Pattern Generation")
 
     SECTION("Modular Arithmetic Pattern")
     {
-        simd_block<int, 6, 6, axis::row> mod_pattern;
+        block<int, 6, 6, axis::row> mod_pattern;
         iterated_call<6, 6>(
             [&](auto i, auto j)
             {
@@ -182,9 +187,11 @@ TEST_CASE("Iteration Utilities - Pattern Generation")
 
 TEST_CASE("Iteration Utilities - Advanced Operations")
 {
+    using namespace simd;
+
     SECTION("3D Volume Operations")
     {
-        simd_block<int, 8, 1, axis::row> volume_slice;
+        block<int, 8, 1, axis::row> volume_slice;
         iterated_call<2, 2, 2>(
             [&](auto x, auto y, auto z)
             {
@@ -204,8 +211,8 @@ TEST_CASE("Iteration Utilities - Advanced Operations")
 
     SECTION("Matrix Transpose")
     {
-        simd_block<int, 3, 3, axis::row> original_matrix;
-        simd_block<int, 3, 3, axis::row> transposed_matrix;
+        block<int, 3, 3, axis::row> original_matrix;
+        block<int, 3, 3, axis::row> transposed_matrix;
 
         // Fill original matrix
         iterated_call<3, 3>(
@@ -229,7 +236,7 @@ TEST_CASE("Iteration Utilities - Advanced Operations")
 
     SECTION("Gaussian Kernel Generation")
     {
-        simd_block<double, 3, 3, axis::row> gaussian_kernel;
+        block<double, 3, 3, axis::row> gaussian_kernel;
         iterated_call<3, 3>(
             [&](auto i, auto j)
             {
@@ -249,7 +256,7 @@ TEST_CASE("Iteration Utilities - Advanced Operations")
 
     SECTION("Spiral Pattern with Lookup")
     {
-        simd_block<int, 4, 4, axis::row> spiral_pattern;
+        block<int, 4, 4, axis::row> spiral_pattern;
         constexpr std::array<int, 16> spiral_order = { 5, 4, 3, 2, 6, 15, 14, 1, 7, 12, 13, 0, 8, 9, 10, 11 };
 
         iterated_call<4, 4>(
@@ -267,12 +274,14 @@ TEST_CASE("Iteration Utilities - Advanced Operations")
     }
 }
 
-TEST_CASE("Iteration Utilities - iterated_nested for simd_block Construction")
+TEST_CASE("Iteration Utilities - iterated_nested for block Construction")
 {
+    using namespace simd;
+
     SECTION("Simple Value Construction")
     {
-        // Use iterated_nested to construct a simd_block with simple values
-        auto coord_block = iterated_make<simd_block<int, 2, 3, axis::row>, 2, 3>(
+        // Use iterated_nested to construct a block with simple values
+        auto coord_block = iterated_make<block<int, 2, 3, axis::row>, 2, 3>(
             []<size_t I, size_t J>()
             {
                 return static_cast<int>(I * 10 + J);
@@ -290,7 +299,7 @@ TEST_CASE("Iteration Utilities - iterated_nested for simd_block Construction")
     SECTION("Mathematical Functions")
     {
         // Create a multiplication table using iterated_nested
-        auto mult_table = iterated_make<simd_block<int, 4, 4, axis::row>, 4, 4>(
+        auto mult_table = iterated_make<block<int, 4, 4, axis::row>, 4, 4>(
             []<size_t I, size_t J>()
             {
                 return static_cast<int>((I + 1) * (J + 1));
@@ -307,7 +316,7 @@ TEST_CASE("Iteration Utilities - iterated_nested for simd_block Construction")
     SECTION("Boolean Logic Construction")
     {
         // Create XOR truth table
-        auto xor_table = iterated_make<simd_block<int, 2, 2, axis::row>, 2, 2>(
+        auto xor_table = iterated_make<block<int, 2, 2, axis::row>, 2, 2>(
             []<size_t I, size_t J>()
             {
                 return static_cast<int>(I ^ J);
@@ -323,7 +332,7 @@ TEST_CASE("Iteration Utilities - iterated_nested for simd_block Construction")
     SECTION("Floating Point Construction")
     {
         // Create normalized coordinate block
-        auto normalized_coords = iterated_make<simd_block<double, 3, 2, axis::col>, 3, 2>(
+        auto normalized_coords = iterated_make<block<double, 3, 2, axis::col>, 3, 2>(
             []<size_t I, size_t J>()
             {
                 return static_cast<double>(I) / 2.0 + static_cast<double>(J) / 1.0;
@@ -339,7 +348,7 @@ TEST_CASE("Iteration Utilities - iterated_nested for simd_block Construction")
     SECTION("1D Sequence Construction")
     {
         // Create Fibonacci-like sequence using 1D iteration
-        auto fibonacci_like = iterated_make<simd_block<int, 1, 6, axis::col>, 1, 6>(
+        auto fibonacci_like = iterated_make<block<int, 1, 6, axis::col>, 1, 6>(
             []<size_t I, size_t J>()
             {
                 if (J <= 1)
@@ -359,7 +368,7 @@ TEST_CASE("Iteration Utilities - iterated_nested for simd_block Construction")
     SECTION("Complex Pattern Construction")
     {
         // Create a complex pattern combining multiple mathematical operations
-        auto complex_pattern = iterated_make<simd_block<int, 3, 3, axis::row>, 3, 3>(
+        auto complex_pattern = iterated_make<block<int, 3, 3, axis::row>, 3, 3>(
             []<size_t I, size_t J>()
             {
                 return static_cast<int>((I + J) * (I + J) + (I * J) % 3);

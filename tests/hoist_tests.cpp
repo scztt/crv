@@ -1,7 +1,9 @@
 #include <compile_time_values.hpp>
 #include <hoist.hpp>
+#include <string_conversions.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <iostream>
 
 // Use the same props as in graph_processing.hpp to avoid conflicts
 // namespace props
@@ -41,6 +43,11 @@ TEST_CASE("Hoist Test from graph_processing.hpp", "[hoist][integration]")
             col_hoist);
 
         auto [result_row, result_col] = hoist_fn(v);
+
+        // Examples of different ways to print debug info in Catch2:
+        INFO("Hoist function called " << call_count << " times");  // Only shown on failure
+        WARN("Processing values: r=" << r << ", c=" << c);          // Always shown
+        std::cout << "Result tuple: " << std::make_tuple(result_row, result_col) << std::endl;  // Captured, shown on failure or with -s
 
         REQUIRE(call_count == 1);
         return std::make_pair(result_row, result_col);

@@ -12,4 +12,4 @@ struct is_vector
 };
 
 template <class T>
-static constexpr bool is_vector_v = is_vector<T>::value;
+concept is_vector_v = is_vector<std::remove_cvref_t<T>>::value;

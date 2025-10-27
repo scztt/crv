@@ -1,5 +1,6 @@
 #include <basic_types.hpp>
 #include <graph_processing.hpp>
+#include <simd/block_operators.hpp>
 #include <util/Macros.h>
 
 THIRD_PARTY_INCLUDES_BEGIN
@@ -106,11 +107,9 @@ TEST_CASE("Mathematical Properties", "[polynomials][properties]")
             STATIC_REQUIRE(pi(0, 10) == 321);
 
             const auto block = pi.load_simd<4, 1>(0, 0);
-            const simd_block<int, 4, 1, axis::col> expected{ 1, 1, 1, 1 };
-            INFO("block values: [" << block.at(0, 0) << ", " << block.at(1, 0) << ", " << block.at(2, 0) << ", "
-                                   << block.at(3, 0) << ']');
-            INFO("expected values: [" << expected.at(0, 0) << ", " << expected.at(1, 0) << ", " << expected.at(2, 0)
-                                      << ", " << expected.at(3, 0) << ']');
+            const simd::block<int, 4, 1, axis::col> expected{ { 1 }, { 1 }, { 1 }, { 1 } };
+            INFO("block values: [" << block.at(0, 0) << ", " << block.at(1, 0) << ", " << block.at(2, 0) << ", " << block.at(3, 0) << ']');
+            INFO("expected values: [" << expected.at(0, 0) << ", " << expected.at(1, 0) << ", " << expected.at(2, 0) << ", " << expected.at(3, 0) << ']');
             REQUIRE(block == expected);
 
             constexpr auto pd = polynomial{ cv<axis::col>, 1.0, 2.0, 3.0 };

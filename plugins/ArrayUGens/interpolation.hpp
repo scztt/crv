@@ -33,7 +33,7 @@ template <axis dir, size_t columns>
 constexpr auto linear_1d = [](const auto& memory, auto row_offset, auto column_offsets)
 {
     using value_t  = std::decay_t<decltype(memory[0, 0])>;
-    using vector_t = simd_vector<value_t, columns>;
+    using vector_t = simd::vector<value_t, columns>;
 
     auto col_starts = apply::vector_cast<i64>(column_offsets);
     auto col_ends   = col_starts + cv<1>;
@@ -46,7 +46,7 @@ constexpr auto linear_1d = [](const auto& memory, auto row_offset, auto column_o
             return vector_t{ apply::at(v0_scale, Is) * memory[row_offset, apply::at(col_starts, Is)]... };
         })();
 
-    constexpr auto zero = simd_vector_filled<columns>(0.0);
+    constexpr auto zero = vector_filled<columns>(0.0);
     if (apply::vector_equals(fractions, zero))
     {
         return v0s;
@@ -68,7 +68,7 @@ template <axis dir, size_t columns>
 constexpr auto cubic_1d = [](const auto& memory, auto row_offset, auto column_offsets)
 {
     using value_t  = std::decay_t<decltype(memory[0, 0])>;
-    using vector_t = simd_vector<value_t, columns>;
+    using vector_t = simd::vector<value_t, columns>;
 
     auto pos_1 = apply::vector_cast<i64>(column_offsets);
     auto pos_0 = pos_1 - cv<1>;
@@ -148,7 +148,7 @@ constexpr auto bicubic = [](const auto& memory, auto row_positions, auto col_pos
     auto pos_3 = pos_1 + cv<2>;
 
     auto fractions_simd = row_positions - apply::vector_cast<double>(pos_0);
-    static_assert(simd_vector_size_v<decltype(fractions_simd)> == 1);
+    static_assert(vector_size_v<decltype(fractions_simd)> == 1);
     auto fractions = apply::at(fractions_simd, 0);
 
     auto v0 = iterated<rows>(
@@ -190,16 +190,16 @@ constexpr auto interpolated_load = [](const auto& memory, auto position)
     if constexpr (method_v == method::linear)
     {
         // Bilinear interpolation
-        auto row_offsets = position[props::row_offset_f] + (row_scale * simd_vector_steps_v<value_t, Rows>);
-        auto col_offsets = position[props::col_offset_f] + (col_scale * simd_vector_steps_v<value_t, Cols>);
+        auto row_offsets = position[props::row_offset_f] + (row_scale * vector_steps_v<value_t, Rows>);
+        auto col_offsets = position[props::col_offset_f] + (col_scale * vector_steps_v<value_t, Cols>);
 
         auto tapped = bilinear<Rows, Cols>(memory, row_offsets, col_offsets);
         return tapped;
     }
     else if constexpr (method_v == method::cubic)
     {
-        auto row_offsets = position[props::row_offset_f] + (row_scale * simd_vector_steps_v<value_t, Rows>);
-        auto col_offsets = position[props::col_offset_f] + (col_scale * simd_vector_steps_v<value_t, Cols>);
+        auto row_offsets = position[props::row_offset_f] + (row_scale * vector_steps_v<value_t, Rows>);
+        auto col_offsets = position[props::col_offset_f] + (col_scale * vector_steps_v<value_t, Cols>);
 
         auto tapped = bicubic<Rows, Cols>(memory, row_offsets, col_offsets);
         return tapped;
@@ -251,14 +251,14 @@ constexpr auto interpolated_load = [](const auto& memory, auto position)
 template <typename T, size_t rows, size_t cols>
 __attribute__((always_inline)) constexpr auto steps_col(T start, T step)
 {
-    auto row = simd_vector_steps_v<T, cols> * step + start;
+    auto row = vector_steps_v<T, cols> * step + start;
     return simd_block<T, rows, cols, axis::col>{ row };
 }
 
 template <typename T, size_t rows, size_t cols>
 __attribute__((always_inline)) constexpr auto steps_row(T start, T step)
 {
-    auto col = simd_vector_steps_v<T, rows> * step + start;
+    auto col = vector_steps_v<T, rows> * step + start;
     return simd_block<T, rows, cols, axis::row>{ col };
 }
 
@@ -286,7 +286,7 @@ __attribute__((always_inline, flatten)) constexpr auto replicate_4x_with_offsets
         }
 
         // Broadcast add: 1×cols + 4×1 → 4×cols for this group
-        auto broadcasted = broadcast_add(row_vec, offsets);
+        auto broadcasted = simd::broadcast_add(row_vec, offsets);
 
         // Copy into result at the right position
         for (size_t r = 0; r < 4; ++r)

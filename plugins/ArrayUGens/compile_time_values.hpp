@@ -1,8 +1,9 @@
 #pragma once
 
-#include "basic_types.hpp"
-#include "util/apply_values.hpp"
+#include <basic_types.hpp>
+#include <simd/all.hpp>
 #include <type_tools.hpp>
+#include <util/apply_values.hpp>
 
 #include <cassert>
 #include <tuple>
@@ -308,17 +309,32 @@ concept maybe_constant_value = requires {
     { std::remove_cvref_t<T>::is_constant } -> std::convertible_to<bool>;
 };
 
+template <typename T, typename Value>
+concept maybe_constant_value_of = requires {
+    { std::remove_cvref_t<T>::is_constant } -> std::convertible_to<bool>;
+    std::is_same_v<typename T::value_t, Value>;
+};
+
 template <typename T>
 concept is_constant_value = maybe_constant_value<T> && (bool(std::remove_cvref_t<T>::is_constant) == true);
 
+template <typename T, typename Value>
+concept is_constant_value_of = maybe_constant_value<T> && (bool(std::remove_cvref_t<T>::is_constant) == true) && std::is_same_v<typename T::value_t, Value>;
+
 template <typename T>
 concept is_runtime_value = maybe_constant_value<T> && (bool(std::remove_cvref_t<T>::is_constant) == false);
+
+template <typename T, typename Value>
+concept is_runtime_value_of = maybe_constant_value<T> && (bool(std::remove_cvref_t<T>::is_constant) == false) && std::is_same_v<typename T::value_t, Value>;
 
 template <typename T>
 concept is_aggregate_value = requires { T::is_properties; };
 
 template <typename T>
 concept is_property = requires { T::is_property; };
+
+template <is_constant_value T>
+constexpr auto unwrap_value_v = std::remove_cvref_t<T>::const_value;
 
 template <typename T, typename Tag>
 constexpr decltype(auto) subproperty_cast(T&& value, Tag)
@@ -396,7 +412,7 @@ constexpr auto unwrap_value(T const& value) -> unwrapped_type<T> const&
 }
 
 template <typename T>
-struct simd_vector_size_impl
+struct vector_size_impl
 {
     using real_t                 = std::remove_cvref_t<decltype(unwrap_value(std::declval<std::remove_cvref_t<T>>()))>;
     using value_t                = std::remove_cvref_t<decltype(std::remove_cvref_t<real_t>()[0])>;
@@ -404,16 +420,16 @@ struct simd_vector_size_impl
 };
 
 template <typename T>
-constexpr auto simd_vector_size_v = simd_vector_size_impl<T>::size;
+constexpr auto vector_size_v = vector_size_impl<T>::size;
 
 template <typename T>
 auto vector_cast(auto vec)
 {
-    using target_t = simd_vector<T, simd_vector_size_v<decltype(vec)>>;
+    using target_t = simd::vector<T, vector_size_v<decltype(vec)>>;
     return [&]<size_t... Is>(std::index_sequence<Is...>)
     {
         return target_t{ static_cast<T>(vec[Is])... };
-    }(std::make_index_sequence<simd_vector_size_v<decltype(vec)>>{});
+    }(std::make_index_sequence<vector_size_v<decltype(vec)>>{});
 }
 
 enum class mixin_options
@@ -632,10 +648,10 @@ struct callable_mixin
     static constexpr auto is_callable_mixin = true;
 
     template <typename... Args>
-    constexpr auto operator()(Args const&... args) const
+    constexpr auto operator()(Args&&... args) const
     {
         constexpr auto func = T::const_value;
-        return apply_values<func>(args...);
+        return apply_values<func>(std::forward<Args>(args)...);
     }
 };
 
@@ -665,6 +681,10 @@ concept supports_math_ops = requires(T t) {
 };
 static_assert(supports_math_ops<int>);
 static_assert(supports_math_ops<double>);
+struct test_not_a_number
+{
+};
+static_assert(!supports_math_ops<test_not_a_number>);
 
 template <typename T>
 concept supports_boolean_ops = requires(T t) {
@@ -1184,11 +1204,7 @@ struct property
             return T{ this->get() };
         }
 
-        static constexpr const base_impl& get_cast(auto const& value)
-        {
-            return static_cast<base_impl>(value).get();
-        }
-
+    public:
         template <auto SearchSpec, auto NewConstValue>
             requires(is_tag_spec<decltype(SearchSpec)>)
         using replace_with_const = std::conditional_t<SearchSpec == Spec, typename property<SearchSpec>::template base_impl<NewConstValue>, typename property<SearchSpec>::template base_impl<ConstValue>>;
@@ -1406,6 +1422,8 @@ struct properties_impl
         using properties_base_t               = properties_impl;
         static constexpr auto properties_base = type_code<properties_impl>{};
 
+        // using infer_base<PropertySpecs, ConstValue>::get_property...;
+
         template <auto parent_tag>
         using as_subproperties_of = properties_impl<Mixin, subproperty_cast_t<PropertySpecs, parent_tag>...>::template instance_t<ConstValue...>;
 
@@ -1558,6 +1576,27 @@ struct properties_impl
             using NewType = replace_with_const<SpecT{}, newConstValue>;
             return as_const_impl<NewType>(this);
         }
+
+        template <typename SpecT>
+        constexpr auto set(SpecT spec, auto new_value) const
+        {
+            return transform(
+                [](auto s)
+                {
+                    return s;
+                },
+                [&](auto value, auto tag)
+                {
+                    if constexpr (spec == tag)
+                    {
+                        return new_value;
+                    }
+                    else
+                    {
+                        return value;
+                    }
+                });
+        }
     };
 
     template <typename T>
@@ -1604,10 +1643,60 @@ struct properties_impl
     }
 };
 
+// namespace props
+// {
+// constexpr auto rows  = tag_spec{ type_code_v<size_t>, options{ tag_v<struct _rows_tag> } };
+// constexpr auto cols  = tag_spec{ type_code_v<size_t>, options{ tag_v<struct _cols_tag> } };
+// constexpr auto count = tag_spec{ type_code_v<size_t>, options{ tag_v<struct _count_tag> } };
+// } // namespace props
+
+// using p1 = properties_impl<no_mixin, decltype(props::rows), decltype(props::cols)>;
+// using p2 = properties_impl<no_mixin, p1, decltype(props::count)>;
+
+// template <auto spec_v, typename... properties>
+// struct property_2 : protected properties...
+// {
+//     static constexpr auto spec = spec_v;
+//     using spec_t               = decltype(spec_v);
+
+//     using subtypes = std::tuple<properties...>;
+
+//     template <typename SpecT>
+//     constexpr decltype(auto) prop(SpecT spec) const
+//     {
+//         constexpr auto index = matching_type_index<spec, subtypes>;
+//         using detected_t     = std::tuple_element_t<index, subtypes>;
+
+//         static_assert(static_assert_extra_info<!std::is_void_v<detected_t>, SpecT>, "Property not found in subtypes.");
+//         static_assert(static_assert_extra_info<!std::is_void_v<detected_t>, decltype(spec.specs)>, "Valid tags are...");
+
+//         return static_cast<detected_t const&>(*this);
+//     }
+// };
+
+// template <auto spec_v, typename... args_t>
+// auto make_properties_2(args_t... args)
+// {
+//     return [&](auto... specs)
+//     {
+//         return property_2<spec_v, std::remove_cvref_t<decltype(property<specs>::make(args))>...>{ property<specs>::make(args)... };
+//     }(spec_v.specs);
+// };
+
+// constexpr auto asdfadsf = make_properties_2<p1{}>(4, 5);
+// constexpr int asdf      = asdfadsf.prop(props::rows).get();
+// static_assert(asdf == 100);
+
+// constexpr auto fa4afs = make_properties_2<p2{}>(asdfadsf, 10);
+// static_assert(fa4afs.prop(props::rows) == 100);
+// static_assert(fa4afs.prop(props::cols) == 100);
+// static_assert(fa4afs.prop(props::count) == 100);
+
 constexpr auto make_properties(is_tag_spec auto... specs)
 {
     return properties_impl<no_mixin, property<specs>...>{};
 }
+
 constexpr auto make_properties(is_mixin_option auto mixin, is_tag_spec auto... specs)
 {
     return properties_impl<mixin, property<specs>...>{};
@@ -1621,6 +1710,11 @@ struct mixin : Base
 {
 };
 
-constexpr auto spec_1 = tag_spec{ type_code_v<int>, options{ no_tag{} } };
-using only_specs      = properties<spec_1>;
-using with_options    = properties<mixin_option_v<mixin>, spec_1>;
+// constexpr auto float_array = [](auto size)
+// {
+//     return type_code_v<std::array<float, size>>;
+// };
+
+// constexpr auto spec_1 = tag_spec{ type_factory_v<float_array>, options{ no_tag{} } };
+// using only_specs      = properties<spec_1>;
+// using with_options    = properties<mixin_option_v<mixin>, spec_1>;

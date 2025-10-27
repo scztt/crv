@@ -17,6 +17,7 @@
 #include <type_lookup.hpp>
 
 #include <cassert>
+#include <functional>
 #include <tuple>
 #include <typeinfo>
 #include <utility>

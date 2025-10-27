@@ -5,6 +5,9 @@
 #include <interpolation.hpp>
 #include <util/apply.hpp>
 
+#include <iostream>
+#include <string>
+
 namespace nodes
 {
 
@@ -81,7 +84,7 @@ constexpr auto load_n = [](auto obj, auto rows, auto cols)
     constexpr auto row_count = unwrap_value(rows).rows;
     constexpr auto col_count = unwrap_value(cols).cols;
     using value_t            = std::remove_cv_t<decltype(obj.load_scalar(0, 0))>;
-    using result_t           = simd_block<value_t, row_count, col_count, axis::row>;
+    using result_t           = simd::block<value_t, row_count, col_count, axis::row>;
 
     auto row_offset = math::clamp(rows, cv<0>, obj.rows() - row_count);
     auto col_offset = math::clamp(cols, cv<0>, obj.cols() - col_count);
@@ -152,7 +155,7 @@ constexpr auto bilinear_fold(auto values, auto row_fracs, auto col_fracs)
 };
 
 // Property accessor node - takes a tag_spec and returns value[spec]
-// For span types, returns a simd_block with the appropriate axis
+// For span types, returns a simd::block with the appropriate axis
 template <auto Spec>
 struct property_accessor_op
 {
@@ -202,13 +205,17 @@ constexpr auto steps(auto start, auto step, auto count)
     return make_node(
         [](auto start_val, auto step_val, auto count)
         {
+            constexpr size_t c = unwrap_value(count);
             if constexpr (axis_v == axis::row)
             {
-                return interpolation::steps_row<t, unwrap_value(count), 1>(start_val, step_val);
+                t start = start_val;
+                return interpolation::steps_row<t, c, 1>(start_val, step_val);
             }
             else
             {
-                return interpolation::steps_col<t, 1, unwrap_value(count)>(start_val, step_val);
+                t start = start_val;
+                t step  = step_val;
+                return interpolation::steps_col<t, 1, c>(start_val, step_val);
             }
         },
         make_node(start),
@@ -268,13 +275,13 @@ struct polynomial_op
     constexpr auto operator()(T x_val, CoefTypes... coefs) const
     {
         using base_t = std::remove_cvref_t<T>;
-        // Check if this is a simd_block by checking for the axis member type
+        // Check if this is a simd::block by checking for the axis member type
         if constexpr (requires { typename base_t::axis_t; })
         {
-            // Apply polynomial element-wise to simd_block
+            // Apply polynomial element-wise to simd::block
             using result_t = base_t;
             using elem_t   = typename base_t::value_type;
-            simd_vector<elem_t, base_t::size> result;
+            simd::vector<elem_t, base_t::size> result;
             for (size_t i = 0; i < base_t::size; ++i)
             {
                 elem_t res   = elem_t{ 0 };
@@ -304,21 +311,21 @@ constexpr auto polynomial(auto x, Coeffs... coefficients)
     return make_node(apply, x, make_node(coefficients)...);
 }
 
-// Basic trig nodes - handle both scalar and simd_block inputs
+// Basic trig nodes - handle both scalar and simd::block inputs
 constexpr auto sin_op = [](auto val)
 {
     using base_t = std::remove_cvref_t<decltype(unwrap_value(val))>;
-    // Check if this is a simd_block by checking for the axis member type
-    if constexpr (is_simd_block<base_t>)
+    // Check if this is a simd::block by checking for the axis member type
+    if constexpr (simd::is_block<base_t>)
     {
         return apply_values<[](auto v)
                             {
-                                return simd_for_each(
-                                    v,
+                                return simd::for_each(
                                     [](auto v)
                                     {
                                         return std::sin(v);
-                                    });
+                                    },
+                                    v);
                             }>(val);
     }
     else
@@ -341,13 +348,13 @@ struct cos_op
     constexpr auto operator()(T val) const
     {
         using base_t = std::remove_cvref_t<T>;
-        // Check if this is a simd_block by checking for the axis member type
+        // Check if this is a simd::block by checking for the axis member type
         if constexpr (requires { typename base_t::axis_t; })
         {
-            // Apply cos element-wise to simd_block
+            // Apply cos element-wise to simd::block
             using result_t      = base_t;
             constexpr auto size = base_t::rows * base_t::cols;
-            simd_vector<typename base_t::value_type, size> result;
+            simd::vector<typename base_t::value_type, size> result;
             for (size_t i = 0; i < size; ++i)
             {
                 result[i] = std::cos(val.value[i]);
@@ -366,6 +373,17 @@ constexpr auto cos(auto x)
     return make_node(cos_op{}, make_node(x));
 }
 
+constexpr auto print(auto input, std::string label)
+{
+    return make_node(
+        [&](auto value)
+        {
+            std::cout << label << " ->> " << unwrap_value(value) << std::endl;
+            return value;
+        },
+        make_node(input));
+}
+
 constexpr auto span_values(auto span)
 {
     return make_node(
@@ -380,8 +398,8 @@ constexpr auto span_values(auto span)
                 using elem_t = unwrapped_type<decltype(offset)>;
 
                 static_assert(is_constant_value<decltype(rows)>, "Row span size must be compile-time constant");
-                constexpr auto base_val = simd_vector_steps_v<elem_t, unwrap_value(rows)>;
-                using result_t          = simd_block<elem_t, unwrap_value(rows), 1, axis::col>;
+                constexpr auto base_val = simd::steps_v<elem_t, unwrap_value(rows)>;
+                using result_t          = simd::block<elem_t, unwrap_value(rows), 1, axis::col>;
 
                 constexpr auto add = [](auto base, auto offset) -> result_t
                 {
@@ -397,8 +415,8 @@ constexpr auto span_values(auto span)
                 using elem_t = unwrapped_type<decltype(offset)>;
 
                 static_assert(is_constant_value<decltype(cols)>, "Col span size must be compile-time constant");
-                constexpr auto base_val = simd_vector_steps_v<elem_t, unwrap_value(cols)>;
-                using result_t          = simd_block<elem_t, 1, unwrap_value(cols), axis::col>;
+                constexpr auto base_val = simd::steps_v<elem_t, unwrap_value(cols)>;
+                using result_t          = simd::block<elem_t, 1, unwrap_value(cols), axis::col>;
 
                 constexpr auto add = [](auto base, auto offset) -> result_t
                 {
@@ -421,13 +439,13 @@ struct tan_op
     constexpr auto operator()(T val) const
     {
         using base_t = std::remove_cvref_t<T>;
-        // Check if this is a simd_block by checking for the axis member type
+        // Check if this is a simd::block by checking for the axis member type
         if constexpr (requires { typename base_t::axis_t; })
         {
-            // Apply tan element-wise to simd_block
+            // Apply tan element-wise to simd::block
             using result_t      = base_t;
             constexpr auto size = base_t::rows * base_t::cols;
-            simd_vector<typename base_t::value_type, size> result;
+            simd::vector<typename base_t::value_type, size> result;
             for (size_t i = 0; i < size; ++i)
             {
                 result[i] = std::tan(val.value[i]);
@@ -438,7 +456,7 @@ struct tan_op
         {
             return std::tan(val);
         }
-    }
+    } // namespace nodes
 };
 
 constexpr auto tan(auto x)

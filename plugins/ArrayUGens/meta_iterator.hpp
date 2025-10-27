@@ -1,6 +1,7 @@
 #pragma once
 
-#include <basic_types.hpp> // For simd_block
+#include "simd/block.hpp"
+#include <basic_types.hpp> // For simd::block
 
 #include <algorithm>
 #include <cassert>
@@ -233,7 +234,7 @@ public:
     static constexpr size_t block_size = RowStep * ColStep;
 
     using value_type = T;
-    using simd_type  = simd_block<T, RowStep, ColStep, axis::col>;
+    using simd_type  = simd::block<T, RowStep, ColStep, axis::col>;
 
 private:
     simd_type current_data;
@@ -340,13 +341,13 @@ public:
 
     auto get() const
     {
-        // TODO: Implement proper simd_block merging for iterator_merger
-        static_assert(false, "iterator_merger not yet implemented for simd_block");
+        // TODO: Implement proper simd::block merging for iterator_merger
+        static_assert(false, "iterator_merger not yet implemented for simd::block");
     }
 };
 
 // Helper functions for creating mergers
-// TODO: Re-implement these helpers once simd_block merging is implemented
+// TODO: Re-implement these helpers once simd::block merging is implemented
 // template<typename Iter1, typename Iter2>
 // constexpr auto merge_horizontal_iterators(Iter1&& iter1, Iter2&& iter2);
 //
@@ -371,7 +372,7 @@ public:
     static_assert(inner_block_size >= adapter_block_size, "Adapter block must be smaller than or equal to inner block");
     static_assert(inner_block_size % adapter_block_size == 0, "Inner block size must be divisible by adapter block size");
 
-    using simd_type = simd_block<typename InnerIterator::value_type, AdapterRowStep, AdapterColStep, axis::col>;
+    using simd_type = simd::block<typename InnerIterator::value_type, AdapterRowStep, AdapterColStep, axis::col>;
 
 private:
     InnerIterator inner_iter_;
@@ -431,7 +432,7 @@ constexpr auto make_iterator_adapter(InnerIterator&& inner)
 //                           SIMD BLOCK ITERATORS
 // ==============================================================================
 
-// Read iterator that reads from block_memory and returns simd_block
+// Read iterator that reads from block_memory and returns simd::block
 template <size_t Rows, size_t Cols, typename BlockMemoryRef>
 class read_iterator
 {
@@ -443,7 +444,7 @@ public:
 
     using memory_type     = std::remove_reference_t<BlockMemoryRef>;
     using value_type      = float; // TODO: deduce from memory_type
-    using simd_block_type = simd_block<value_type, Rows, Cols, axis::col>;
+    using simd_block_type = simd::block<value_type, Rows, Cols, axis::col>;
 
 private:
     BlockMemoryRef const& memory_ref_;
@@ -496,7 +497,7 @@ public:
     static constexpr size_t rows     = Rows;
     static constexpr size_t cols     = Cols;
 
-    using simd_block_type = simd_block<float, Rows, Cols, axis::col>; // TODO: deduce from lambda return type
+    using simd_block_type = simd::block<float, Rows, Cols, axis::col>; // TODO: deduce from lambda return type
 
 private:
     Lambda lambda_;
