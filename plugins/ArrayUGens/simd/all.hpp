@@ -1,4 +1,4 @@
-#pragma once
+// SUBTLE: no #pragma once because this should just forward to other headers
 
 // ==============================================================================
 //                           SIMD ALL-IN-ONE HEADER

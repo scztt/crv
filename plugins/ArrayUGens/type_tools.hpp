@@ -48,6 +48,29 @@ struct type_code
     }
 };
 
+template <auto factory_func>
+struct type_factory_impl
+{
+    static constexpr auto is_a_type_factory = true;
+
+    template <typename... Args>
+    constexpr auto operator()(Args&&... args) const
+    {
+        return factory_func(std::forward<Args>(args)...);
+    }
+};
+
+template <auto factory_func>
+constexpr auto type_factory_v = type_factory_impl<factory_func>{};
+
+template <typename T>
+concept is_a_type_factory = requires { T::is_a_type_factory; };
+
+constexpr auto is_a_type_factory_v = [](auto t)
+{
+    return is_a_type_factory<std::remove_cvref_t<decltype(t)>>;
+};
+
 template <typename T>
 constexpr auto type_code_v = type_code<T>{};
 
@@ -88,7 +111,10 @@ constexpr auto filter_items(auto condition_func, auto first, auto... remaining)
     }
 }
 
-constexpr auto filter_items(auto) { return std::make_tuple(); }
+constexpr auto filter_items(auto)
+{
+    return std::make_tuple();
+}
 
 template <typename T>
 constexpr bool is_empty_v = std::is_empty_v<std::remove_cvref_t<T>>;

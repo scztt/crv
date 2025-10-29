@@ -47,7 +47,7 @@ TEST_CASE("SIMD Graph Integration", "[integration][simd][graph]")
         };
 
         auto result = visit_flow(simd_visitor, graph);
-        REQUIRE(result == 3.0f); // simd_data(0,0) + simd_data(0,1) = 1.0 + 2.0
+        CHECK(result == 3.0f); // simd_data(0,0) + simd_data(0,1) = 1.0 + 2.0
     }
 }
 
@@ -99,7 +99,7 @@ TEST_CASE("Meta-Iterator Graph Integration", "[integration][meta_iterator][graph
             processed_sum += chunk_result;
         }
 
-        REQUIRE(processed_sum > 0.0f);
+        CHECK(processed_sum > 0.0f);
     }
 }
 
@@ -161,7 +161,7 @@ TEST_CASE("Complex Graph with SIMD Operations", "[integration][complex]")
             total_result += block_result;
         }
 
-        REQUIRE(total_result > 0.0f);
+        CHECK(total_result > 0.0f);
     }
 }
 
@@ -176,8 +176,8 @@ TEST_CASE("Cross-System Type Compatibility", "[integration][types]")
         constexpr auto node_a = make_node(cv<1>);
         constexpr auto node_b = make_node(cv<2>, node_a);
 
-        STATIC_REQUIRE(node_a.id != node_b.id);
-        REQUIRE(test_block(0, 0) == 1.0f);
+        STATIC_CHECK(node_a.id != node_b.id);
+        CHECK(test_block(0, 0) == 1.0f);
     }
 
     SECTION("Meta-iterator types with graph nodes")
@@ -191,7 +191,7 @@ TEST_CASE("Cross-System Type Compatibility", "[integration][types]")
 
         // Should be able to use SIMD results in graph contexts
         constexpr auto graph_node = make_node(cv<42>);
-        STATIC_REQUIRE(graph_node.value == 42);
-        REQUIRE(simd_result(0, 0) == 1.0f);
+        STATIC_CHECK(graph_node.value == 42);
+        CHECK(simd_result(0, 0) == 1.0f);
     }
 }

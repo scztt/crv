@@ -88,7 +88,7 @@ struct memory_layout_mixin
             assert(row_offset + result_rows <= this->prop(props::used_rows));
             assert(col_offset + result_cols <= this->prop(props::used_cols));
 
-            static_assert(is_constant_value<decltype(this->prop(props::major_axis))>, "Major axis property must be a constant value at compile time");
+            static_assert(is_cv_any<decltype(this->prop(props::major_axis))>, "Major axis property must be a constant value at compile time");
             // @TODO can we ditch this branch? but i guess we want this to be runtime variant too...
             if (this->prop(props::major_axis) == axis::row)
             {
@@ -114,10 +114,11 @@ struct memory_layout_mixin
                 // Fill the portion of the block covered by the spans
                 for (auto row = 0; row < result_rows; ++row)
                 {
-                    auto* row_ptr = ptr + calculate_offset(0, row_offset + row);
                     for (auto col = 0; col < result_cols; ++col)
                     {
-                        result.set(row, col, *(*this)(row_ptr, 0, col_offset + col));
+                        auto final_col = col + col_offset;
+                        auto final_row = row + row_offset;
+                        result.set(row, col, *(*this)(ptr, final_row, final_col));
                     }
                 }
 

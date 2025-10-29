@@ -24,187 +24,27 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(Catch2)
 
-# FetchContent_Declare(
-#   Boost
-#   GIT_REPOSITORY https://github.com/boostorg/boost.git
-#   GIT_TAG boost-1.88.0
-#   GIT_SHALLOW TRUE
-# )
-# FetchContent_MakeAvailable(Boost)
-
-####################################################################################################
-# load modules
-include(SuperColliderServerPlugin RESULT_VARIABLE server_plugin_found)
-if(NOT server_plugin_found)
-    message(FATAL_ERROR "Could not find server plugin functions module")
-endif()
-
-include(SuperColliderCompilerConfig RESULT_VARIABLE compiler_config_found)
-if(NOT compiler_config_found)
-    message(FATAL_ERROR "Could not find compiler config module")
-endif()
-
-# Windows - puts redistributable DLLs in install directory
-include(InstallRequiredSystemLibraries)
-
-sc_check_sc_path("${SC_PATH}")
-message(STATUS "Found SuperCollider: ${SC_PATH}")
-set(SC_PATH "${SC_PATH}" CACHE PATH
-    "Path to SuperCollider source. Relative paths are treated as relative to this script" FORCE)
-
-include("${SC_PATH}/SCVersion.txt")
-message(STATUS "Building plugins for SuperCollider version: ${SC_VERSION}")
-
-# set project here to avoid SCVersion.txt clobbering our version info
-project(${project_name})
-sc_do_initial_compiler_config() # do after setting project so compiler ID is available
-
-if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT OR NOT CMAKE_INSTALL_PREFIX)
-    message(WARNING "No install prefix provided, defaulting to $BUILD_DIR/install")
-    set(CMAKE_INSTALL_PREFIX "${CMAKE_BINARY_DIR}/install" CACHE PATH "Install prefix" FORCE)
-endif()
-
-message(STATUS "Install directory set to: ${CMAKE_INSTALL_PREFIX}")
-
-####################################################################################################
-# options
-option(SUPERNOVA "Build plugins for supernova" ON)
-option(SCSYNTH "Build plugins for scsynth" ON)
-option(NATIVE "Optimize for native architecture" OFF)
-option(STRICT "Use strict warning flags" OFF)
-option(NOVA_SIMD "Build plugins with nova-simd support." ON)
-
-####################################################################################################
-# include libraries
-
-if (NOVA_SIMD)
-	add_definitions(-DNOVA_SIMD)
-	include_directories(${SC_PATH}/external_libraries/nova-simd)
-endif()
-
-# Check for Clang - only add optimization in Release builds
 if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(STATUS "Using Clang, enabling optimization remarks")
 
-    # Append flags for optimization reports only in Release/RelWithDebInfo
     if(CMAKE_BUILD_TYPE MATCHES "Release|RelWithDebInfo")
         add_compile_options(
             -O3
             -fsave-optimization-record
             -fdiagnostics-show-option
-            # -Xclang -fdump-record-layouts
         )
     endif()
 endif()
-
-# include_directories(${SC_PATH}/external_libraries/boost)
-
-####################################################################################################
-# Begin target ArrayUGens
-
-set(ArrayUGens_cpp_files
-    plugins/ArrayUGens/ArrayUGens.cpp
-    plugins/ArrayUGens/ArrayUGens.hpp
-    # plugins/ArrayUGens/Grain.cpp
-    # plugins/ArrayUGens/Grain.hpp
-    plugins/ArrayUGens/InterfaceTable.cpp
-    plugins/ArrayUGens/InterfaceTable.hpp
-    # plugins/ArrayUGens/chat_gpt_sandbox.cpp
-)
-set(ArrayUGens_sc_files
-    plugins/ArrayUGens/ArrayUGens.sc
-)
-set(ArrayUGens_schelp_files
-    plugins/ArrayUGens/ArrayUGens.schelp
-)
-
-# sc_add_server_plugin(
-#     "ArrayUGens/ArrayUGens" # desination directory
-#     "ArrayUGens" # target name
-#     "${ArrayUGens_cpp_files}"
-#     "${ArrayUGens_sc_files}"
-#     "${ArrayUGens_schelp_files}"
-# )
-
-# add_executable(
-#     chatgpt_testing
-#     plugins/ArrayUGens/chat_gpt_sandbox.cpp
-# )
-
-# set_target_properties(ArrayUGens_scsynth PROPERTIES COMPILE_FLAGS "-march=native" )
-# set_property(TARGET ArrayUGens_scsynth PROPERTY CXX_STANDARD 26)
-# set_target_properties(ArrayUGens_supernova PROPERTIES COMPILE_FLAGS "-march=native" CXX_STANDARD 20)
-# set_property(TARGET ArrayUGens_supernova PROPERTY CXX_STANDARD 26)
 
 ####################################################################################################
 ## KFR
 set(ENABLE_TESTS OFF)
 add_subdirectory("third_party/kfr")
-# target_link_libraries(ArrayUGens_scsynth PUBLIC kfr Boost::pfr)
-# target_link_libraries(ArrayUGens_supernova PUBLIC kfr Boost::pfr)
-
-# ####################################################################################################
-# ## PFR
-# set(ENABLE_TESTS OFF)
-# add_subdirectory("third_party/pfr")
-# target_link_libraries(ArrayUGens_scsynth PUBLIC boost_pfr)
-# target_link_libraries(ArrayUGens_supernova PUBLIC boost_pfr)
-
-
-####################################################################################################
-## Petra
-# add_subdirectory("third_party/petra")
-# target_link_libraries(ArrayUGens_scsynth PUBLIC petra)
-# target_link_libraries(ArrayUGens_supernova PUBLIC petra)
-# target_include_directories(ArrayUGens_scsynth PUBLIC "plugins/ArrayUGens" "third_party/petra/include")
-# target_include_directories(ArrayUGens_supernova PUBLIC "plugins/ArrayUGens" "third_party/petra/include")
-
-# End target ArrayUGens
+# 
 ####################################################################################################
 
-# Unified test executable with working test categories
-add_executable(
-    tests 
-    tests/core_simd.cpp
-    tests/digraph.cpp
-    tests/graph_system.cpp
-    tests/graph_processing.cpp
-    tests/integration.cpp
-    tests/mathematical_operations.cpp
-    tests/meta_iterators.cpp
-    )
-
-# Performance benchmarks (separate executable for optimization)
-add_executable(
-    benchmarks
-    tests/performance_benchmarks.cpp
-    )
-
-# Add global include directory for all targets
-include_directories(plugins/ArrayUGens)
-
-# Configure test executable
-target_link_libraries(tests PUBLIC kfr PRIVATE Catch2::Catch2WithMain)
-target_include_directories(tests PRIVATE plugins/ArrayUGens)
-
-# Configure benchmarks executable  
-target_link_libraries(benchmarks PUBLIC kfr PRIVATE Catch2::Catch2WithMain)
-target_include_directories(benchmarks PRIVATE plugins/ArrayUGens)
-target_compile_definitions(benchmarks PRIVATE ENABLE_BENCHMARKS)
-target_compile_options(
-    benchmarks 
-    PRIVATE
-    -O3
-    -ffast-math
-    -fvectorize
-    -fslp-vectorize
-    -funroll-loops
-    -march=native
-    -Wall 
-    -Wextra 
-)
-
-# Add comprehensive warning flags to all targets
+####################################################################################################
+## general
 set(WARNING_FLAGS
     -Wall
     -Wextra
@@ -223,7 +63,6 @@ set(WARNING_FLAGS
     -Woverloaded-virtual
     -Wredundant-decls
     -Wshadow
-    # -Wsign-conversion  # Disabled - too many false positives with template metaprogramming
     -Wsign-promo
     -Wstrict-null-sentinel
     -Wstrict-overflow=5
@@ -231,19 +70,111 @@ set(WARNING_FLAGS
     -Wundef
     -Wunused
     -Wuseless-cast
+    # Disabled
+    -Wno-sign-conversion
+    -Wno-sign-compare
+)
+# 
+####################################################################################################
+
+
+####################################################################################################
+## tests
+add_executable(
+    tests 
+    tests/core_simd.cpp
+    tests/digraph.cpp
+    tests/graph_system.cpp
+    tests/graph_processing.cpp
+    tests/hoist_tests.cpp
+    tests/integration.cpp
+    tests/iteration_utilities.cpp
+    tests/mathematical_operations.cpp
+    tests/simple_memory_test.cpp
+    tests/memory_access_tests.cpp
+    tests/meta_iterators.cpp
+    tests/simd/block_functions.cpp
+    tests/simd/vector_functions.cpp
+    tests/simd/block_operators.cpp
+    )
+
+target_compile_options(
+    tests 
+    PRIVATE
+    # -gsimple-template-names
 )
 
+target_link_libraries(tests PRIVATE Catch2::Catch2WithMain)
+target_include_directories(tests PRIVATE plugins/ArrayUGens)
 target_compile_options(tests PRIVATE ${WARNING_FLAGS})
-target_compile_options(benchmarks PRIVATE ${WARNING_FLAGS})
 
-# Ensure debug builds have proper debug info and no optimization for tests
 if(CMAKE_BUILD_TYPE MATCHES "Debug")
     target_compile_options(tests PRIVATE -g -O0 -fno-omit-frame-pointer)
-    target_compile_options(benchmarks PRIVATE -g -O0 -fno-omit-frame-pointer)
 endif()
+
+# 
+####################################################################################################
+
+
+####################################################################################################
+## talk_examples
+add_executable(
+    talk_examples
+    plugins/ArrayUGens/talk_examples.cpp
+)
+target_include_directories(talk_examples PRIVATE plugins/ArrayUGens)
+# 
+####################################################################################################
+
+
+####################################################################################################
+## benchmarks
+add_executable(
+    benchmarks
+    plugins/ArrayUGens/talk_examples.cpp
+    tests/performance_benchmarks.cpp
+    plugins/ArrayUGens/interpolation_benchmarks.cpp
+    plugins/ArrayUGens/granular_synthesis_benchmarks.cpp
+    )
+
+# Configure benchmarks executable  
+target_link_libraries(benchmarks PUBLIC kfr PRIVATE Catch2::Catch2WithMain)
+target_include_directories(benchmarks PRIVATE plugins/ArrayUGens)
+target_compile_definitions(benchmarks PRIVATE ENABLE_BENCHMARKS)
+target_link_options(benchmarks PRIVATE -flto)
+target_compile_options(
+    benchmarks 
+    PRIVATE
+    -O3
+    -flto
+    -ffast-math
+    -fvectorize
+    -fslp-vectorize
+    -funroll-loops
+    -march=native
+    -fno-ident
+    -fvisibility=hidden
+    -ffunction-sections
+    -fdata-sections
+    -fno-stack-protector
+    -fno-unwind-tables
+    -fno-asynchronous-unwind-tables
+    -fomit-frame-pointer
+)
+
+target_compile_options(benchmarks PRIVATE ${WARNING_FLAGS})
+
+if(CMAKE_BUILD_TYPE MATCHES "Debug")
+    target_compile_options(benchmarks PRIVATE -g0 -UNDEBUG -UKFR_DEBUG)
+    target_compile_definitions(benchmarks PRIVATE NDEBUG)
+endif()
+# 
+####################################################################################################
+
+# Ensure debug builds have proper debug info and no optimization for tests
 # include(CTest)
-# include(Catch)
-# catch_discover_tests(tests)
+include(Catch)
+catch_discover_tests(tests)
 
 ####################################################################################################
 # END PLUGIN TARGET DEFINITION

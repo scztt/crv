@@ -1,10 +1,29 @@
 #pragma once
 
-#include "basic_types.hpp"
-#include "compile_time_values.hpp"
+#include <basic_types.hpp>
+#include <compile_time_values.hpp>
 
 #include <cstddef>
 #include <utility>
+
+// Helper to reverse parameter packs
+template <size_t... Is>
+constexpr auto reverse_sequence(std::index_sequence<Is...>)
+{
+    constexpr size_t N = sizeof...(Is);
+    return std::index_sequence<(N - 1 - Is)...>{};
+}
+
+template <size_t... Steps>
+constexpr auto reverse_steps()
+{
+    constexpr size_t N             = sizeof...(Steps);
+    constexpr size_t steps_array[] = { Steps... };
+    return []<size_t... Is>(std::index_sequence<Is...>)
+    {
+        return std::index_sequence<steps_array[sizeof...(Steps) - 1 - Is]...>{};
+    }(std::make_index_sequence<N>{});
+}
 
 template <size_t Steps, size_t... OtherSteps, typename F>
 constexpr auto iterated(F&& function)
@@ -32,39 +51,46 @@ constexpr auto iterated(F&& function)
     }
 }
 
-// Version that calls a function with cv<> values for each dimension index
-template <size_t... Steps, typename F>
-constexpr void iterated_call(F&& function)
+// Internal implementation with original order
+template <size_t First, size_t... Rest, typename F>
+__attribute__((always_inline, flatten)) constexpr void iterated_call_impl(F&& function)
 {
-    // Use a helper to recursively build and execute the calls
-    [&]<size_t First, size_t... Rest>()
+    if constexpr (sizeof...(Rest) == 0)
     {
-        if constexpr (sizeof...(Rest) == 0)
+        // Base case: single dimension, call function with each cv<> value
+        [&]<size_t... Is>(std::index_sequence<Is...>)
         {
-            // Base case: single dimension, call function with each cv<> value
-            [&]<size_t... Is>(std::index_sequence<Is...>)
-            {
-                (function(cv<Is>), ...);
-            }(std::make_index_sequence<First>{});
-        }
-        else
+            (function(cv<Is>), ...);
+        }(std::make_index_sequence<First>{});
+    }
+    else
+    {
+        // Recursive case: iterate through first dimension, recurse for rest
+        [&]<size_t... Is>(std::index_sequence<Is...>)
         {
-            // Recursive case: iterate through first dimension, recurse for rest
-            [&]<size_t... Is>(std::index_sequence<Is...>)
-            {
-                (
-                    [&]()
-                    {
-                        iterated_call<Rest...>(
-                            [&](auto... rest_cvs)
-                            {
-                                function(cv<Is>, rest_cvs...);
-                            });
-                    }(),
-                    ...);
-            }(std::make_index_sequence<First>{});
-        }
-    }.template operator()<Steps...>();
+            (
+                [&]()
+                {
+                    iterated_call_impl<Rest...>(
+                        [&](auto... rest_cvs)
+                        {
+                            function(rest_cvs..., cv<Is>);
+                        });
+                }(),
+                ...);
+        }(std::make_index_sequence<First>{});
+    }
+}
+
+// Version that calls a function with cv<> values for each dimension index (with reversed steps)
+template <size_t... Steps, typename F>
+__attribute__((always_inline, flatten)) constexpr void iterated_call(F&& function)
+{
+    // Reverse the steps for better memory layout
+    []<size_t... ReversedSteps>(std::index_sequence<ReversedSteps...>, F&& func)
+    {
+        iterated_call_impl<ReversedSteps...>(std::forward<F>(func));
+    }(reverse_steps<Steps...>(), std::forward<F>(function));
 }
 
 // Helper for flattening nested results from iterated()
@@ -100,42 +126,78 @@ constexpr auto iterated_flat(F&& function)
 
 // Utility 2: Create a nested type_t structure matching iteration dimensions
 template <typename type_t, size_t... Steps, typename F>
-constexpr auto iterated_make(F&& function)
+__attribute__((always_inline, flatten)) constexpr auto iterated_make(F&& function)
 {
-    if constexpr (sizeof...(Steps) == 2)
-    {
-        // 2D case - use iterated_call to build simd_block
-        type_t result{};
-        iterated_call<Steps...>(
-            [&](auto i, auto j)
-            {
-                result.set(i, j, function.template operator()<i, j>());
-            });
-        return result;
-    }
-    else if constexpr (sizeof...(Steps) == 1)
-    {
-        // Single dimension case
-        constexpr size_t size = (Steps * ...);
-        return [&]<size_t... Is>(std::index_sequence<Is...>)
+    type_t result{};
+    iterated_call<Steps...>(
+        [&](auto i, auto j)
         {
-            // For 1D simd_block, create single row
-            return type_t{ { function.template operator()<Is>()... } };
-        }(std::make_index_sequence<size>{});
-    }
-    else
-    {
-        // Multi-dimensional - recursive case
-        return [&]<size_t First, size_t... Rest>()
-        {
-            return [&]<size_t... Is>(std::index_sequence<Is...>)
-            {
-                return type_t{ iterated_make<type_t, Rest...>(
-                    [&]<size_t... Js>()
-                    {
-                        return function.template operator()<Is, Js...>();
-                    })... };
-            }(std::make_index_sequence<First>{});
-        }.template operator()<Steps...>();
-    }
+            result.set(i, j, function.template operator()<i, j>());
+        });
+    return result;
+
+    // if constexpr (sizeof...(Steps) == 2)
+    // {
+    //     // 2D case - direct unroll for common 4x4 case
+    //     type_t result{};
+
+    //     // Get the step values at compile time
+    //     constexpr auto step_tuple = std::make_tuple(Steps...);
+    //     constexpr size_t rows     = std::get<0>(step_tuple);
+    //     constexpr size_t cols     = std::get<1>(step_tuple);
+
+    //     if constexpr (false && rows == 4 && cols == 4)
+    //     {
+    //         // Fully unrolled 4x4 case for maximum performance
+    //         result.set(cv<0>, cv<0>, function.template operator()<0, 0>());
+    //         result.set(cv<0>, cv<1>, function.template operator()<0, 1>());
+    //         result.set(cv<0>, cv<2>, function.template operator()<0, 2>());
+    //         result.set(cv<0>, cv<3>, function.template operator()<0, 3>());
+
+    //         result.set(cv<1>, cv<0>, function.template operator()<1, 0>());
+    //         result.set(cv<1>, cv<1>, function.template operator()<1, 1>());
+    //         result.set(cv<1>, cv<2>, function.template operator()<1, 2>());
+    //         result.set(cv<1>, cv<3>, function.template operator()<1, 3>());
+
+    //         result.set(cv<2>, cv<0>, function.template operator()<2, 0>());
+    //         result.set(cv<2>, cv<1>, function.template operator()<2, 1>());
+    //         result.set(cv<2>, cv<2>, function.template operator()<2, 2>());
+    //         result.set(cv<2>, cv<3>, function.template operator()<2, 3>());
+
+    //         result.set(cv<3>, cv<0>, function.template operator()<3, 0>());
+    //         result.set(cv<3>, cv<1>, function.template operator()<3, 1>());
+    //         result.set(cv<3>, cv<2>, function.template operator()<3, 2>());
+    //         result.set(cv<3>, cv<3>, function.template operator()<3, 3>());
+    //     }
+    //     else
+    //     {
+    //         // Fall back to iterated_call for other sizes
+    //     }
+    //     return result;
+    // }
+    // else if constexpr (sizeof...(Steps) == 1)
+    // {
+    //     // Single dimension case
+    //     constexpr size_t size = (Steps * ...);
+    //     return [&]<size_t... Is>(std::index_sequence<Is...>)
+    //     {
+    //         // For 1D simd::block, create single row
+    //         return type_t{ { function.template operator()<Is>()... } };
+    //     }(std::make_index_sequence<size>{});
+    // }
+    // else
+    // {
+    //     // Multi-dimensional - recursive case
+    //     return [&]<size_t First, size_t... Rest>()
+    //     {
+    //         return [&]<size_t... Is>(std::index_sequence<Is...>)
+    //         {
+    //             return type_t{ iterated_make<type_t, Rest...>(
+    //                 [&]<size_t... Js>()
+    //                 {
+    //                     return function.template operator()<Is, Js...>();
+    //                 })... };
+    //         }(std::make_index_sequence<First>{});
+    //     }.template operator()<Steps...>();
+    // }
 }

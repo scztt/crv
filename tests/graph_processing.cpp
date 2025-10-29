@@ -5,7 +5,7 @@
 #include <meta_iterator.hpp>
 #include <node_syntax.hpp>
 #include <overload.hpp>
-#include <util/Macros.h>p
+#include <util/Macros.h>
 #include <util/apply.hpp>
 #include <util/transformations.hpp>
 
@@ -264,7 +264,7 @@ TEST_CASE("Graph with block_memory SIMD inputs", "[graph_processing][simd]")
         SECTION("Row 0, Column 0")
         {
             auto result = process_graph_simd(0, 0);
-            static_assert(is_constant_value<decltype(result[props::rows])>);
+            static_assert(is_cv_any<decltype(result[props::rows])>);
             CHECK(result[props::rows] == 2.0);
         }
     }
@@ -678,7 +678,7 @@ TEST_CASE("Interpolation")
 
         // Test rows property - should return simd::block filled with 4
         auto rows_result = unwrap_value(process_graph(rows_graph));
-        REQUIRE(rows_result == 10);
+        CHECK(rows_result == 10);
 
         // Test row_offset property - should return [10, 11, 12, 13]
         auto offset_result = unwrap_value(process_graph(offset_graph));

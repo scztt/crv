@@ -3,7 +3,9 @@
 #include <basic_types.hpp>
 #include <simd/vector.hpp>
 #include <simd/vector_functions.hpp>
+#include <util/iterate.hpp>
 
+#include <cassert>
 #include <cstddef>
 #include <initializer_list>
 #include <type_traits>
@@ -52,43 +54,84 @@ struct block
     {
     }
 
-    // Initializer list constructor - supports nested lists for 2D initialization
-    block(std::initializer_list<std::initializer_list<T>> init)
+    constexpr block(std::array<std::array<T, cols>, rows> row_values)
     {
-        size_t row_idx = 0;
-        for (auto row : init)
+        size_t index = 0;
+        if constexpr (axis_v == axis::col)
         {
-            size_t col_idx = 0;
-            for (auto val : row)
-            {
-                value[row_idx * cols + col_idx] = val;
-                col_idx++;
-            }
-            row_idx++;
+            iterated_call<rows, cols>(
+                [&](auto row_index, auto col_index)
+                {
+                    value[index++] = row_values[row_index][col_index];
+                });
+        }
+        else
+        {
+            iterated_call<cols, rows>(
+                [&](auto col_index, auto row_index)
+                {
+                    value[index++] = row_values[row_index][col_index];
+                });
         }
     }
 
-    block(simd::vector<T, cols> vector_fill)
-        requires(axis_v == axis::col)
+    // Nested initializer list constructor - runtime size checking
+    block(std::initializer_list<std::initializer_list<T>> nested_init)
     {
-        for (size_t r = 0; r < rows; ++r)
+        assert(nested_init.size() == rows && "Wrong number of rows in initializer list");
+
+        if constexpr (axis_v == axis::col)
         {
-            for (size_t c = 0; c < cols; ++c)
+            auto row_it = nested_init.begin();
+            // Row-major storage
+            for (size_t r = 0; r < rows; ++r, ++row_it)
             {
-                value[r * cols + c] = vector_fill[c];
+                assert(row_it->size() == cols && "Wrong number of columns in initializer list");
+                auto col_it = row_it->begin();
+                for (size_t c = 0; c < cols; ++c, ++col_it)
+                {
+                    auto v              = *col_it;
+                    value[r * cols + c] = v;
+                }
+            }
+        }
+        else
+        {
+            // Row-major storage
+            auto row_it = nested_init.begin();
+            for (size_t r = 0; r < rows; ++r, ++row_it)
+            {
+                assert(row_it->size() == cols && "Wrong number of columns in initializer list");
+                auto col_it = row_it->begin();
+                for (size_t c = 0; c < cols; ++c, ++col_it)
+                {
+                    auto v              = *col_it;
+                    value[c * rows + r] = v;
+                }
             }
         }
     }
 
-    block(simd::vector<T, rows> vector_fill)
-        requires(axis_v == axis::row)
+    template <size_t R, size_t C>
+        requires(R == rows && C == cols)
+    constexpr block(const T (&arrays)[R][C])
     {
-        for (size_t c = 0; c < cols; ++c)
+        size_t index = 0;
+        if constexpr (axis_v == axis::col)
         {
-            for (size_t r = 0; r < rows; ++r)
-            {
-                value[c * rows + r] = vector_fill[r];
-            }
+            iterated_call<rows, cols>(
+                [&](auto row_index, auto col_index)
+                {
+                    value[index++] = arrays[row_index][col_index];
+                });
+        }
+        else
+        {
+            iterated_call<cols, rows>(
+                [&](auto col_index, auto row_index)
+                {
+                    value[index++] = arrays[row_index][col_index];
+                });
         }
     }
 
@@ -159,15 +202,9 @@ struct block
 
         operator T() const
         {
-            if constexpr (axis_v == axis::col)
-            {
-                return static_cast<T>(block.value[row * cols + col]);
-            }
-            else
-            {
-                return static_cast<T>(block.value[col * rows + row]);
-            }
+            return block[row, col];
         }
+
         element_proxy& operator=(T val)
         {
             block.set(row, col, val);
@@ -197,7 +234,7 @@ struct block
     template <axis other_axis>
     block(const block<T, rows, cols, other_axis>& other)
         requires(other_axis != axis_v)
-        : value(simd::transpose<T, rows, cols>(other.value))
+        : value(simd::transpose_vector<T, rows, cols, other_axis>(other.value))
     {
     }
 };
@@ -213,7 +250,7 @@ constexpr auto block_cast(block_t block)
     else
     {
         using result_t = detail::block<new_value_t, block_t::rows, block_t::cols, block_t::storage_axis>;
-        result_t result{ simd::cast<new_value_t, block_t::rows * block_t::cols>(block.value) };
+        auto result    = result_t{ simd::cast<new_value_t, block_t::rows * block_t::cols>(block.value) };
         return result;
     }
 }
@@ -263,6 +300,22 @@ struct is_block_impl<block<T, rows, cols, axis>> : std::true_type
 {
 };
 
+template <typename T>
+concept is_block = detail::is_block_impl<std::remove_cvref_t<T>>::value;
+
+template <is_block target_t, is_block input_t>
+auto match_layout(const input_t& input)
+{
+    if constexpr (target_t::storage_axis == input_t::storage_axis)
+    {
+        return input;
+    }
+    else
+    {
+        return transpose_block_memory(input);
+    }
+}
+
 } // namespace detail
 
 // ==============================================================================
@@ -272,8 +325,8 @@ struct is_block_impl<block<T, rows, cols, axis>> : std::true_type
 // Forward declare simd::block as alias for block
 using detail::block;
 using detail::block_cast;
+using detail::match_layout;
 
-template <typename T>
-concept is_block = detail::is_block_impl<std::remove_cvref_t<T>>::value;
+using detail::is_block;
 
 } // namespace simd

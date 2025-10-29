@@ -1,7 +1,6 @@
 
-#include "simd/block_functions.hpp"
-#include "simd/block_operators.hpp"
 #include <graph_processing.hpp>
+#include <simd/all.hpp>
 #include <util/Macros.h>
 
 THIRD_PARTY_INCLUDES_BEGIN
@@ -61,7 +60,7 @@ TEST_CASE("SIMD Block Construction", "[simd][construction]")
         {
             for (size_t c = 0; c < 3; ++c)
             {
-                REQUIRE(block(r, c) == 42.0f);
+                CHECK(block(r, c) == 42.0f);
             }
         }
     }
@@ -69,10 +68,10 @@ TEST_CASE("SIMD Block Construction", "[simd][construction]")
     SECTION("Initializer list constructor")
     {
         simd::block<float, 2, 2, axis::col> block{ { 1.0f, 2.0f }, { 3.0f, 4.0f } };
-        REQUIRE(block(0, 0) == 1.0f);
-        REQUIRE(block(0, 1) == 2.0f);
-        REQUIRE(block(1, 0) == 3.0f);
-        REQUIRE(block(1, 1) == 4.0f);
+        CHECK(block(0, 0) == 1.0f);
+        CHECK(block(0, 1) == 2.0f);
+        CHECK(block(1, 0) == 3.0f);
+        CHECK(block(1, 1) == 4.0f);
     }
 }
 
@@ -82,7 +81,7 @@ TEST_CASE("SIMD Block Element Access", "[simd][access]")
     {
         simd::block<float, 2, 3, axis::row> block;
         block(1, 2) = 5.5f;
-        REQUIRE(block(1, 2) == 5.5f);
+        CHECK(block(1, 2) == 5.5f);
     }
 
     SECTION("Raw pointer access")
@@ -93,10 +92,12 @@ TEST_CASE("SIMD Block Element Access", "[simd][access]")
         // Test layout-dependent access
         if constexpr (block.storage_axis == axis::row)
         {
-            REQUIRE(raw[0] == 1.0f);
-            REQUIRE(raw[1] == 2.0f);
-            REQUIRE(raw[2] == 3.0f);
-            REQUIRE(raw[3] == 4.0f);
+            // axis::row uses column-major storage: columns are stored contiguously
+            // {{ 1, 2 }, { 3, 4 }} → [1, 3, 2, 4] (col 0: [1,3], col 1: [2,4])
+            CHECK(raw[0] == 1.0f); // (0,0)
+            CHECK(raw[1] == 3.0f); // (1,0)
+            CHECK(raw[2] == 2.0f); // (0,1)
+            CHECK(raw[3] == 4.0f); // (1,1)
         }
     }
 
@@ -105,7 +106,7 @@ TEST_CASE("SIMD Block Element Access", "[simd][access]")
         simd::block<float, 2, 2, axis::row> block;
         float* mutable_ptr = block.mutable_raw();
         mutable_ptr[0]     = 10.0f;
-        REQUIRE(block(0, 0) == 10.0f);
+        CHECK(block(0, 0) == 10.0f);
     }
 }
 
@@ -151,10 +152,10 @@ TEST_CASE("SIMD Block Memory Operations", "[simd][memory]")
         auto block                = block_memory<float>::make(data, cv<0>, cv<4>, cv<4>, cv<4>, cv<1>);
         auto result               = block.load_simd<1, 4>(cv<0>, cv<0>);
 
-        REQUIRE(result(0, 0) == 1.0f);
-        REQUIRE(result(0, 1) == 2.0f);
-        REQUIRE(result(0, 2) == 3.0f);
-        REQUIRE(result(0, 3) == 4.0f);
+        CHECK(result(0, 0) == 1.0f);
+        CHECK(result(0, 1) == 2.0f);
+        CHECK(result(0, 2) == 3.0f);
+        CHECK(result(0, 3) == 4.0f);
     }
 
     SECTION("Strided load")
@@ -163,10 +164,10 @@ TEST_CASE("SIMD Block Memory Operations", "[simd][memory]")
         auto block    = block_memory<float>::make(data, cv<0>, cv<4>, cv<4>, cv<4>, cv<2>);
         auto result   = block.load_simd<1, 4>(cv<0>, cv<0>);
 
-        REQUIRE(result(0, 0) == 1.0f);
-        REQUIRE(result(0, 1) == 2.0f);
-        REQUIRE(result(0, 2) == 3.0f);
-        REQUIRE(result(0, 3) == 4.0f);
+        CHECK(result(0, 0) == 1.0f);
+        CHECK(result(0, 1) == 2.0f);
+        CHECK(result(0, 2) == 3.0f);
+        CHECK(result(0, 3) == 4.0f);
     }
 
     SECTION("Broadcast load - row stride 0")
@@ -177,7 +178,7 @@ TEST_CASE("SIMD Block Memory Operations", "[simd][memory]")
 
         for (size_t i = 0; i < 4; ++i)
         {
-            REQUIRE(result.at(0, i) == 42.0f);
+            CHECK(result.at(0, i) == 42.0f);
         }
     }
 
@@ -189,7 +190,7 @@ TEST_CASE("SIMD Block Memory Operations", "[simd][memory]")
 
         for (size_t i = 0; i < 4; ++i)
         {
-            REQUIRE(result.at(i, 0) == 55.0f);
+            CHECK(result.at(i, 0) == 55.0f);
         }
     }
 
@@ -203,7 +204,7 @@ TEST_CASE("SIMD Block Memory Operations", "[simd][memory]")
         {
             for (size_t c = 0; c < 2; ++c)
             {
-                REQUIRE(result.at(r, c) == 99.0f);
+                CHECK(result.at(r, c) == 99.0f);
             }
         }
     }
@@ -221,10 +222,10 @@ TEST_CASE("SIMD Block Memory Operations", "[simd][memory]")
         INFO("Result (1,1): " << result.at(1, 1));
 
         // All rows should be the same
-        REQUIRE(result.at(0, 0) == 10.0f);
-        REQUIRE(result.at(0, 1) == 10.0f);
-        REQUIRE(result.at(1, 0) == 20.0f);
-        REQUIRE(result.at(1, 1) == 20.0f);
+        CHECK(result.at(0, 0) == 10.0f);
+        CHECK(result.at(0, 1) == 10.0f);
+        CHECK(result.at(1, 0) == 20.0f);
+        CHECK(result.at(1, 1) == 20.0f);
     }
 
     SECTION("2D broadcast - column broadcast")
@@ -234,10 +235,10 @@ TEST_CASE("SIMD Block Memory Operations", "[simd][memory]")
         auto result   = block.load_simd<2, 2>(cv<0>, cv<0>);
 
         // All columns should be the same
-        REQUIRE(result.at(0, 0) == 30.0f);
-        REQUIRE(result.at(0, 1) == 40.0f);
-        REQUIRE(result.at(1, 0) == 30.0f);
-        REQUIRE(result.at(1, 1) == 40.0f);
+        CHECK(result.at(0, 0) == 30.0f);
+        CHECK(result.at(0, 1) == 40.0f);
+        CHECK(result.at(1, 0) == 30.0f);
+        CHECK(result.at(1, 1) == 40.0f);
     }
 
     SECTION("Large broadcast - 4x4 scalar")
@@ -250,7 +251,7 @@ TEST_CASE("SIMD Block Memory Operations", "[simd][memory]")
         {
             for (size_t c = 0; c < 4; ++c)
             {
-                REQUIRE(result.at(r, c) == 77.0f);
+                CHECK(result.at(r, c) == 77.0f);
             }
         }
     }
@@ -263,10 +264,10 @@ TEST_CASE("SIMD Block Memory Operations", "[simd][memory]")
         auto block  = block_memory<float>::make(data, cv<0>, cv<4>, cv<4>, cv<4>, cv<2>);
         auto result = block.load_simd<2, 2>(cv<0>, cv<0>);
 
-        REQUIRE(result.at(0, 0) == 1.0f);
-        REQUIRE(result.at(0, 1) == 5.0f);
-        REQUIRE(result.at(1, 0) == 3.0f);
-        REQUIRE(result.at(1, 1) == 7.0f);
+        CHECK(result.at(0, 0) == 1.0f);
+        CHECK(result.at(0, 1) == 5.0f);
+        CHECK(result.at(1, 0) == 3.0f);
+        CHECK(result.at(1, 1) == 7.0f);
     }
 
     SECTION("Stride 3 loading")
@@ -275,10 +276,10 @@ TEST_CASE("SIMD Block Memory Operations", "[simd][memory]")
         auto block     = block_memory<float>::make(data, cv<0>, cv<4>, cv<4>, cv<1>, cv<3>);
         auto result    = block.load_simd<1, 4>(cv<0>, cv<0>);
 
-        REQUIRE(result.at(0, 0) == 1.0f);
-        REQUIRE(result.at(0, 1) == 2.0f);
-        REQUIRE(result.at(0, 2) == 3.0f);
-        REQUIRE(result.at(0, 3) == 4.0f);
+        CHECK(result.at(0, 0) == 1.0f);
+        CHECK(result.at(0, 1) == 2.0f);
+        CHECK(result.at(0, 2) == 3.0f);
+        CHECK(result.at(0, 3) == 4.0f);
     }
 
     SECTION("Non-aligned broadcast")
@@ -291,7 +292,7 @@ TEST_CASE("SIMD Block Memory Operations", "[simd][memory]")
         {
             for (size_t c = 0; c < 2; ++c)
             {
-                REQUIRE(result.at(r, c) == 22.0f);
+                CHECK(result.at(r, c) == 22.0f);
             }
         }
     }
@@ -302,16 +303,17 @@ TEST_CASE("SIMD Block Transpose Operations", "[simd][transpose]")
     SECTION("2x2 transpose")
     {
         simd::block<float, 2, 2, axis::row> input{ { 1.0f, 2.0f }, { 3.0f, 4.0f } };
-        auto result = simd::transpose_block_values(input);
-        simd::block<float, 2, 2, axis::row> expected{ { 1.0f, 3.0f }, { 2.0f, 4.0f } };
+        auto result = simd::transpose_block_memory(input);
+
+        simd::block<float, 2, 2, axis::row> expected{ { 1.0f, 2.0f }, { 3.0f, 4.0f } };
         REQUIRE_THAT(result, ApproximatelyEquals(expected));
     }
 
     SECTION("4x4 transpose")
     {
         simd::block<float, 4, 4, axis::row> input{ { 1.0f, 2.0f, 3.0f, 4.0f }, { 5.0f, 6.0f, 7.0f, 8.0f }, { 9.0f, 10.0f, 11.0f, 12.0f }, { 13.0f, 14.0f, 15.0f, 16.0f } };
-        auto result = simd::transpose_block_values(input);
-        simd::block<float, 4, 4, axis::row> expected{ { 1.0f, 5.0f, 9.0f, 13.0f }, { 2.0f, 6.0f, 10.0f, 14.0f }, { 3.0f, 7.0f, 11.0f, 15.0f }, { 4.0f, 8.0f, 12.0f, 16.0f } };
+        auto result = simd::transpose_block_memory(input);
+        simd::block<float, 4, 4, axis::row> expected{ { 1.0f, 2.0f, 3.0f, 4.0f }, { 5.0f, 6.0f, 7.0f, 8.0f }, { 9.0f, 10.0f, 11.0f, 12.0f }, { 13.0f, 14.0f, 15.0f, 16.0f } };
         REQUIRE_THAT(result, ApproximatelyEquals(expected));
     }
 }
@@ -320,21 +322,21 @@ TEST_CASE("SIMD Block Concatenation", "[simd][concatenation]")
 {
     SECTION("Horizontal concatenation")
     {
-        simd::block<float, 2, 2, axis::row> left{ { 1.0f, 2.0f }, { 3.0f, 4.0f } };
-        simd::block<float, 2, 2, axis::row> right{ { 5.0f, 6.0f }, { 7.0f, 8.0f } };
+        simd::block<float, 2, 2, axis::col> left{ { 1.0f, 2.0f }, { 3.0f, 4.0f } };
+        simd::block<float, 2, 2, axis::col> right{ { 5.0f, 6.0f }, { 7.0f, 8.0f } };
 
         auto result = simd::hcat(left, right);
-        simd::block<float, 2, 4, axis::row> expected{ { 1.0f, 2.0f, 5.0f, 6.0f }, { 3.0f, 4.0f, 7.0f, 8.0f } };
+        simd::block<float, 2, 4, axis::col> expected{ { 1.0f, 2.0f, 5.0f, 6.0f }, { 3.0f, 4.0f, 7.0f, 8.0f } };
         REQUIRE_THAT(result, ApproximatelyEquals(expected));
     }
 
     SECTION("Vertical concatenation")
     {
-        simd::block<float, 2, 2, axis::row> top{ { 1.0f, 2.0f }, { 3.0f, 4.0f } };
-        simd::block<float, 2, 2, axis::row> bottom{ { 5.0f, 6.0f }, { 7.0f, 8.0f } };
+        simd::block<float, 2, 2, axis::col> top{ { 1.0f, 2.0f }, { 3.0f, 4.0f } };
+        simd::block<float, 2, 2, axis::col> bottom{ { 5.0f, 6.0f }, { 7.0f, 8.0f } };
 
         auto result = simd::vcat(top, bottom);
-        simd::block<float, 4, 2, axis::row> expected{ { 1.0f, 2.0f }, { 3.0f, 4.0f }, { 5.0f, 6.0f }, { 7.0f, 8.0f } };
+        simd::block<float, 4, 2, axis::col> expected{ { 1.0f, 2.0f }, { 3.0f, 4.0f }, { 5.0f, 6.0f }, { 7.0f, 8.0f } };
         REQUIRE_THAT(result, ApproximatelyEquals(expected));
     }
 }
@@ -377,7 +379,7 @@ TEST_CASE("SIMD Alignment and Performance", "[simd][alignment]")
     {
         simd::block<float, 4, 4, axis::row> block;
         auto ptr = reinterpret_cast<uintptr_t>(block.mutable_raw());
-        REQUIRE(ptr % 16 == 0); // Should be 16-byte aligned
+        CHECK(ptr % 16 == 0); // Should be 16-byte aligned
     }
 
     SECTION("Large block operations")
@@ -392,7 +394,7 @@ TEST_CASE("SIMD Alignment and Performance", "[simd][alignment]")
         {
             for (size_t c = 0; c < 8; ++c)
             {
-                REQUIRE(result(r, c) == 3.0f);
+                CHECK(result(r, c) == 3.0f);
             }
         }
     }

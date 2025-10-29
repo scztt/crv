@@ -22,24 +22,24 @@ TEST_CASE("Basic node construction with make_node", "[graph][construction]")
     constexpr auto E = make_node(cv<5>, C, D);
 
     // Verify input counts
-    STATIC_REQUIRE(A.input_count == 0);
-    STATIC_REQUIRE(B.input_count == 0);
-    STATIC_REQUIRE(C.input_count == 1);
-    STATIC_REQUIRE(D.input_count == 2);
-    STATIC_REQUIRE(E.input_count == 2);
+    STATIC_CHECK(A.input_count == 0);
+    STATIC_CHECK(B.input_count == 0);
+    STATIC_CHECK(C.input_count == 1);
+    STATIC_CHECK(D.input_count == 2);
+    STATIC_CHECK(E.input_count == 2);
 
     // Verify node IDs are unique
-    STATIC_REQUIRE(A.id != B.id);
-    STATIC_REQUIRE(B.id != C.id);
-    STATIC_REQUIRE(C.id != D.id);
-    STATIC_REQUIRE(D.id != E.id);
+    STATIC_CHECK(A.id != B.id);
+    STATIC_CHECK(B.id != C.id);
+    STATIC_CHECK(C.id != D.id);
+    STATIC_CHECK(D.id != E.id);
 
     // Verify input IDs are stored correctly
-    STATIC_REQUIRE(C.template input_at<0>() == A.id);
-    STATIC_REQUIRE(D.template input_at<0>() == A.id);
-    STATIC_REQUIRE(D.template input_at<1>() == B.id);
-    STATIC_REQUIRE(E.template input_at<0>() == C.id);
-    STATIC_REQUIRE(E.template input_at<1>() == D.id);
+    STATIC_CHECK(C.template input_at<0>() == A.id);
+    STATIC_CHECK(D.template input_at<0>() == A.id);
+    STATIC_CHECK(D.template input_at<1>() == B.id);
+    STATIC_CHECK(E.template input_at<0>() == C.id);
+    STATIC_CHECK(E.template input_at<1>() == D.id);
 }
 
 TEST_CASE("Graph construction with make_graph", "[graph][construction]")
@@ -53,11 +53,11 @@ TEST_CASE("Graph construction with make_graph", "[graph][construction]")
     constexpr auto graph = make_graph(D);
 
     // Verify graph contains all nodes
-    STATIC_REQUIRE(graph.size() == 4);
+    STATIC_CHECK(graph.size() == 4);
 
     // Verify output node is D
     constexpr auto output = graph.output_node();
-    STATIC_REQUIRE(output.value == 400);
+    STATIC_CHECK(output.value == 400);
 }
 
 TEST_CASE("Linear chain graph", "[graph][construction]")
@@ -70,7 +70,7 @@ TEST_CASE("Linear chain graph", "[graph][construction]")
 
     constexpr auto graph = make_graph(D);
 
-    STATIC_REQUIRE(graph.size() == 4);
+    STATIC_CHECK(graph.size() == 4);
 }
 
 TEST_CASE("Tree-shaped graph", "[graph][construction]")
@@ -90,10 +90,10 @@ TEST_CASE("Tree-shaped graph", "[graph][construction]")
     constexpr auto graph_f = make_graph(F);
     constexpr auto graph_g = make_graph(G);
 
-    STATIC_REQUIRE(graph_d.size() == 3); // A, B, D
-    STATIC_REQUIRE(graph_e.size() == 3); // A, B, E
-    STATIC_REQUIRE(graph_f.size() == 3); // A, C, F
-    STATIC_REQUIRE(graph_g.size() == 3); // A, C, G
+    STATIC_CHECK(graph_d.size() == 3); // A, B, D
+    STATIC_CHECK(graph_e.size() == 3); // A, B, E
+    STATIC_CHECK(graph_f.size() == 3); // A, C, F
+    STATIC_CHECK(graph_g.size() == 3); // A, C, G
 }
 
 ////////////////////////////////////////////////////////////
@@ -123,7 +123,7 @@ TEST_CASE("visit_flow with simple computation", "[graph][visitor]")
 
     auto result = visit_flow(compute_visitor, graph);
 
-    REQUIRE(result == 8); // 5 + 3
+    CHECK(result == 8); // 5 + 3
 }
 
 TEST_CASE("visit_flow with chained operations", "[graph][visitor]")
@@ -157,7 +157,7 @@ TEST_CASE("visit_flow with chained operations", "[graph][visitor]")
 
     auto result = visit_flow(compute_visitor, graph);
 
-    REQUIRE(result == 10);
+    CHECK(result == 10);
 }
 
 TEST_CASE("visit_flow with diamond graph", "[graph][visitor]")
@@ -184,7 +184,7 @@ TEST_CASE("visit_flow with diamond graph", "[graph][visitor]")
 
     auto result = visit_flow(identity_visitor, graph);
 
-    REQUIRE(result == 20);
+    CHECK(result == 20);
 }
 
 ////////////////////////////////////////////////////////////
@@ -214,7 +214,7 @@ TEST_CASE("visit_graph with two simple graphs", "[graph][visitor]")
 
     auto result = visit_graph(add_visitor, graph1, graph2);
 
-    REQUIRE(result.output() == 30); // 10 + 20
+    CHECK(result.output() == 30); // 10 + 20
 }
 
 TEST_CASE("visit_graph with matching graph structures", "[graph][visitor]")
@@ -232,8 +232,8 @@ TEST_CASE("visit_graph with matching graph structures", "[graph][visitor]")
     constexpr auto graph2 = make_graph(C2);
 
     // Check graph structure
-    STATIC_REQUIRE(graph1.size() == 3);
-    STATIC_REQUIRE(graph2.size() == 3);
+    STATIC_CHECK(graph1.size() == 3);
+    STATIC_CHECK(graph2.size() == 3);
 
     // Visitor that multiplies corresponding nodes
     auto multiply_visitor = [](auto... values)
@@ -250,7 +250,7 @@ TEST_CASE("visit_graph with matching graph structures", "[graph][visitor]")
 
     // TODO: Fix visit_graph for complex graphs
     // auto result = visit_graph(multiply_visitor, graph1, graph2);
-    // REQUIRE(result == 90); // 3 * 30
+    // CHECK(result == 90); // 3 * 30
 }
 
 ////////////////////////////////////////////////////////////
@@ -273,10 +273,10 @@ TEST_CASE("count_readers_for_node", "[graph][analysis]")
     constexpr auto c_readers = count_readers_for_node(C.id, D);
     constexpr auto d_readers = count_readers_for_node(D.id, D);
 
-    STATIC_REQUIRE(a_readers == 2); // A is used by B and C
-    STATIC_REQUIRE(b_readers == 1); // B is used by D
-    STATIC_REQUIRE(c_readers == 1); // C is used by D
-    STATIC_REQUIRE(d_readers == 0); // D is not used by anyone
+    STATIC_CHECK(a_readers == 2); // A is used by B and C
+    STATIC_CHECK(b_readers == 1); // B is used by D
+    STATIC_CHECK(c_readers == 1); // C is used by D
+    STATIC_CHECK(d_readers == 0); // D is not used by anyone
 }
 
 ////////////////////////////////////////////////////////////
@@ -287,7 +287,7 @@ TEST_CASE("Single node graph", "[graph][edge_case]")
     constexpr auto A     = make_node(cv<42>);
     constexpr auto graph = make_graph(A);
 
-    STATIC_REQUIRE(graph.size() == 1);
+    STATIC_CHECK(graph.size() == 1);
 
     auto identity = [](auto value, auto...)
     {
@@ -295,7 +295,7 @@ TEST_CASE("Single node graph", "[graph][edge_case]")
     };
     auto result = visit_flow(identity, graph);
 
-    REQUIRE(result == 42);
+    CHECK(result == 42);
 }
 
 TEST_CASE("Node with many inputs", "[graph][edge_case]")
@@ -309,15 +309,15 @@ TEST_CASE("Node with many inputs", "[graph][edge_case]")
     // Node with 5 inputs
     constexpr auto F = make_node(cv<0>, A, B, C, D, E);
 
-    STATIC_REQUIRE(F.input_count == 5);
-    STATIC_REQUIRE(F.template input_at<0>() == A.id);
-    STATIC_REQUIRE(F.template input_at<1>() == B.id);
-    STATIC_REQUIRE(F.template input_at<2>() == C.id);
-    STATIC_REQUIRE(F.template input_at<3>() == D.id);
-    STATIC_REQUIRE(F.template input_at<4>() == E.id);
+    STATIC_CHECK(F.input_count == 5);
+    STATIC_CHECK(F.template input_at<0>() == A.id);
+    STATIC_CHECK(F.template input_at<1>() == B.id);
+    STATIC_CHECK(F.template input_at<2>() == C.id);
+    STATIC_CHECK(F.template input_at<3>() == D.id);
+    STATIC_CHECK(F.template input_at<4>() == E.id);
 
     constexpr auto graph = make_graph(F);
-    STATIC_REQUIRE(graph.size() == 6);
+    STATIC_CHECK(graph.size() == 6);
 }
 
 TEST_CASE("Complex graph with shared dependencies", "[graph][complex]")
@@ -333,11 +333,11 @@ TEST_CASE("Complex graph with shared dependencies", "[graph][complex]")
     constexpr auto graph = make_graph(output);
 
     // Graph should contain all 6 nodes
-    STATIC_REQUIRE(graph.size() == 6);
+    STATIC_CHECK(graph.size() == 6);
 
     // Shared node should be referenced twice
     constexpr auto shared_readers = count_readers_for_node(shared.id, output);
-    STATIC_REQUIRE(shared_readers == 2);
+    STATIC_CHECK(shared_readers == 2);
 }
 
 ////////////////////////////////////////////////////////////
@@ -367,7 +367,7 @@ TEST_CASE("Graph visitor patterns", "[graph][patterns]")
         };
 
         auto result = visit_flow(accumulator, graph);
-        REQUIRE(result == 1); // 0 + (0 + (0 + 1))
+        CHECK(result == 1); // 0 + (0 + (0 + 1))
     }
 
     SECTION("Branching computation")
@@ -396,6 +396,6 @@ TEST_CASE("Graph visitor patterns", "[graph][patterns]")
         };
 
         auto result = visit_flow(multiplier, graph);
-        REQUIRE(result == 23 * 25); // left * right where left = 5 + (10*2), right = 3 + (10*2)
+        CHECK(result == 23 * 25); // left * right where left = 5 + (10*2), right = 3 + (10*2)
     }
 }

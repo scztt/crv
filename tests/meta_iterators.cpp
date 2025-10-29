@@ -120,8 +120,8 @@ struct iterator_node
     }
 };
 
-template <is_constant_value Rows, is_constant_value Cols, typename Lambda>
-iterator_node(Rows, Cols, Lambda) -> iterator_node<Rows::const_value, Cols::const_value, Lambda>;
+template <is_cv_any Rows, is_cv_any Cols, typename Lambda>
+iterator_node(Rows, Cols, Lambda) -> iterator_node<Rows::static_value, Cols::static_value, Lambda>;
 
 // ==============================================================================
 //                           GRAPH DEFINITIONS
@@ -150,8 +150,8 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
             }
         }
 
-        REQUIRE(meta.template get<0>().get_call_count() == 16); // Should print every position
-        REQUIRE(meta.template get<0>().get_increment_count() == 16); // Should increment every time
+        CHECK(meta.template get<0>().get_call_count() == 16); // Should print every position
+        CHECK(meta.template get<0>().get_increment_count() == 16); // Should increment every time
     }
 
     SECTION("1x4 step pattern")
@@ -181,7 +181,7 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
         }
 
         // Should only increment at positions where col % 4 == 0
-        REQUIRE(meta.template get<0>().get_increment_count() == 4); // cols 0,4 for 2 rows
+        CHECK(meta.template get<0>().get_increment_count() == 4); // cols 0,4 for 2 rows
     }
 
     SECTION("4x4 step pattern")
@@ -210,7 +210,7 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
         }
 
         // Should only increment at positions where both row % 4 == 0 AND col % 4 == 0
-        REQUIRE(meta.template get<0>().get_increment_count() == 4); // (0,0), (0,4), (4,0), (4,4)
+        CHECK(meta.template get<0>().get_increment_count() == 4); // (0,0), (0,4), (4,0), (4,4)
     }
 
     SECTION("Mixed step patterns")
@@ -285,10 +285,10 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
         std::cout << "3x2: " << meta.template get<3>().get_increment_count() << " increments\n";
 
         // Verify expected increment counts for 8x8 grid
-        REQUIRE(meta.template get<0>().get_increment_count() == 64); // Every position
-        REQUIRE(meta.template get<1>().get_increment_count() == 16); // Every 2x2: 4x4 positions
-        REQUIRE(meta.template get<2>().get_increment_count() == 12); // Every 2x3: rows 0,2,4,6 × cols 0,3,6 = 4×3 = 12
-        REQUIRE(meta.template get<3>().get_increment_count() == 12); // Every 3x2: rows 0,3,6 × cols 0,2,4,6 = 3×4 = 12
+        CHECK(meta.template get<0>().get_increment_count() == 64); // Every position
+        CHECK(meta.template get<1>().get_increment_count() == 16); // Every 2x2: 4x4 positions
+        CHECK(meta.template get<2>().get_increment_count() == 12); // Every 2x3: rows 0,2,4,6 × cols 0,3,6 = 4×3 = 12
+        CHECK(meta.template get<3>().get_increment_count() == 12); // Every 3x2: rows 0,3,6 × cols 0,2,4,6 = 3×4 = 12
     }
 
     SECTION("Uniform step pattern optimization")
@@ -332,9 +332,9 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
 
         std::cout << "Uniform call counts: " << count1 << ", " << count2 << ", " << count3 << "\n";
 
-        REQUIRE(count1 == count2);
-        REQUIRE(count2 == count3);
-        REQUIRE(count1 == 16); // 8x8 space with 2x2 steps = 16 steps
+        CHECK(count1 == count2);
+        CHECK(count2 == count3);
+        CHECK(count1 == 16); // 8x8 space with 2x2 steps = 16 steps
     }
 }
 
@@ -354,17 +354,17 @@ TEST_CASE("Digraph node transformation", "[meta_iterator ][digraph][transform]")
 
         constexpr auto id = make_instance_id(cv<10>);
         static_assert(is_empty_v<decltype(cv<10>)>);
-        static_assert(is_constant_value<decltype(id)>);
+        static_assert(is_cv_any<decltype(id)>);
 
         constexpr auto cv_node_A = make_node(cv<42>); // Simple value
         constexpr auto cv_node_B = make_node(cv<100>, cv_node_A); // Depends on A
 
         // constexpr auto cv_ids = make_id_tuple<2>(cv_node_A, cv_node_B);
-        // STATIC_REQUIRE(cv_ids.size() == 2);
-        // STATIC_REQUIRE(cv_ids[0] == cv_node_A.get().id);
-        // STATIC_REQUIRE(cv_ids[1] == cv_node_B.get().id);
-        // STATIC_REQUIRE(std::remove_cvref_t<decltype(cv_node_A.get())>::type_id == cv_node_A.get().id);
-        // STATIC_REQUIRE(std::remove_cvref_t<decltype(cv_node_B.get())>::type_id == cv_node_B.get().id);
+        // STATIC_CHECK(cv_ids.size() == 2);
+        // STATIC_CHECK(cv_ids[0] == cv_node_A.get().id);
+        // STATIC_CHECK(cv_ids[1] == cv_node_B.get().id);
+        // STATIC_CHECK(std::remove_cvref_t<decltype(cv_node_A.get())>::type_id == cv_node_A.get().id);
+        // STATIC_CHECK(std::remove_cvref_t<decltype(cv_node_B.get())>::type_id == cv_node_B.get().id);
 
         // Test dependency collection (unused)
         (void)collect_dependent_nodes(cv_node_B);
@@ -376,14 +376,14 @@ TEST_CASE("Digraph node transformation", "[meta_iterator ][digraph][transform]")
         constexpr auto node_B = make_node(cv<100>, node_A); // Depends on A
 
         // Verify basic graph structure
-        STATIC_REQUIRE(node_A.value == 42);
-        STATIC_REQUIRE(node_B.value == 100);
-        STATIC_REQUIRE(node_B.input_count == 1);
+        STATIC_CHECK(node_A.value == 42);
+        STATIC_CHECK(node_B.value == 100);
+        STATIC_CHECK(node_B.input_count == 1);
 
         // Test dependency collection
         constexpr auto g = make_graph(node_B);
 
-        STATIC_REQUIRE(g.size() == 2); // Should include both A and B
+        STATIC_CHECK(g.size() == 2); // Should include both A and B
 
         std::cout << "\nDigraph structure verified:\n";
         std::cout << "Node A value: " << node_A.value << "\n";
@@ -412,5 +412,5 @@ TEST_CASE("Future: Full digraph to meta-iterator pipeline", "[meta_iterator][fut
     std::cout << "5. Efficient multi-step computation\n";
 
     // Placeholder for future implementation
-    REQUIRE(true); // Always passes for now
+    CHECK(true); // Always passes for now
 }

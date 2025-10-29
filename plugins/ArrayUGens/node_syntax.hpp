@@ -397,7 +397,7 @@ constexpr auto span_values(auto span)
                 auto offset  = span_val[props::row_offset];
                 using elem_t = unwrapped_type<decltype(offset)>;
 
-                static_assert(is_constant_value<decltype(rows)>, "Row span size must be compile-time constant");
+                static_assert(is_cv_any<decltype(rows)>, "Row span size must be compile-time constant");
                 constexpr auto base_val = simd::steps_v<elem_t, unwrap_value(rows)>;
                 using result_t          = simd::block<elem_t, unwrap_value(rows), 1, axis::col>;
 
@@ -414,7 +414,7 @@ constexpr auto span_values(auto span)
                 auto offset  = span_val[props::col_offset];
                 using elem_t = unwrapped_type<decltype(offset)>;
 
-                static_assert(is_constant_value<decltype(cols)>, "Col span size must be compile-time constant");
+                static_assert(is_cv_any<decltype(cols)>, "Col span size must be compile-time constant");
                 constexpr auto base_val = simd::steps_v<elem_t, unwrap_value(cols)>;
                 using result_t          = simd::block<elem_t, 1, unwrap_value(cols), axis::col>;
 

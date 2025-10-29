@@ -41,6 +41,7 @@ struct FieldList
     _Pragma("GCC diagnostic ignored \"-Wunused-variable\"") \
     _Pragma("GCC diagnostic ignored \"-Wunused-function\"") \
     _Pragma("GCC diagnostic ignored \"-Wsign-compare\"") \
+    _Pragma("GCC diagnostic ignored \"-Wsign-conversion\"") \
     _Pragma("GCC diagnostic ignored \"-Wconversion\"") \
     _Pragma("GCC diagnostic ignored \"-Wdeprecated-declarations\"") \
     _Pragma("GCC diagnostic ignored \"-Wshadow\"") \
@@ -52,6 +53,7 @@ struct FieldList
     _Pragma("clang diagnostic ignored \"-Wunused-parameter\"") \
     _Pragma("clang diagnostic ignored \"-Wunused-variable\"") \
     _Pragma("clang diagnostic ignored \"-Wconversion\"") \
+    _Pragma("clang diagnostic ignored \"-Wsign-conversion\"") \
     _Pragma("clang diagnostic ignored \"-Wdeprecated-declarations\"") \
     _Pragma("clang diagnostic ignored \"-Wshadow\"") \
     _Pragma("clang diagnostic ignored \"-Wundef\"") \

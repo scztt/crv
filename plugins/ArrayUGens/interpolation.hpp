@@ -4,6 +4,7 @@
 #include <compile_time_values.hpp>
 #include <graph_processing.hpp>
 #include <math.hpp>
+#include <simd/all.hpp>
 #include <util/apply.hpp>
 #include <util/iterate.hpp>
 
@@ -46,7 +47,7 @@ constexpr auto linear_1d = [](const auto& memory, auto row_offset, auto column_o
             return vector_t{ apply::at(v0_scale, Is) * memory[row_offset, apply::at(col_starts, Is)]... };
         })();
 
-    constexpr auto zero = vector_filled<columns>(0.0);
+    constexpr auto zero = simd::vector_filled<columns>(0.0);
     if (apply::vector_equals(fractions, zero))
     {
         return v0s;
@@ -110,7 +111,7 @@ template <auto rows, auto cols>
 constexpr auto bilinear = [](const auto& memory, auto row_positions, auto col_positions)
 {
     using value_t  = std::decay_t<decltype(memory[0, 0])>;
-    using vector_t = simd_block<value_t, rows, cols, axis::col>;
+    using vector_t = simd::block<value_t, rows, cols, axis::col>;
 
     auto row_starts = apply::vector_cast<i64>(row_positions);
     auto row_ends   = row_starts + cv<1>;
@@ -140,7 +141,7 @@ template <auto rows, auto cols>
 constexpr auto bicubic = [](const auto& memory, auto row_positions, auto col_positions)
 {
     using value_t  = std::decay_t<decltype(memory[0, 0])>;
-    using vector_t = simd_block<value_t, rows, cols, axis::col>;
+    using vector_t = simd::block<value_t, rows, cols, axis::col>;
 
     auto pos_1 = apply::vector_cast<i64>(row_positions);
     auto pos_0 = pos_1 - cv<1>;
@@ -182,7 +183,7 @@ template <size_t Rows, size_t Cols, method method_v = method::linear>
 constexpr auto interpolated_load = [](const auto& memory, auto position)
 {
     using value_t = double;
-    simd_block<value_t, Rows, Cols, axis::col> result;
+    simd::block<value_t, Rows, Cols, axis::col> result;
 
     auto row_scale = position.prop(props::rows_f);
     auto col_scale = position.prop(props::cols_f);
@@ -190,16 +191,16 @@ constexpr auto interpolated_load = [](const auto& memory, auto position)
     if constexpr (method_v == method::linear)
     {
         // Bilinear interpolation
-        auto row_offsets = position[props::row_offset_f] + (row_scale * vector_steps_v<value_t, Rows>);
-        auto col_offsets = position[props::col_offset_f] + (col_scale * vector_steps_v<value_t, Cols>);
+        auto row_offsets = position[props::row_offset_f] + (row_scale * simd::steps_v<value_t, Rows>);
+        auto col_offsets = position[props::col_offset_f] + (col_scale * simd::steps_v<value_t, Cols>);
 
         auto tapped = bilinear<Rows, Cols>(memory, row_offsets, col_offsets);
         return tapped;
     }
     else if constexpr (method_v == method::cubic)
     {
-        auto row_offsets = position[props::row_offset_f] + (row_scale * vector_steps_v<value_t, Rows>);
-        auto col_offsets = position[props::col_offset_f] + (col_scale * vector_steps_v<value_t, Cols>);
+        auto row_offsets = position[props::row_offset_f] + (row_scale * simd::steps_v<value_t, Rows>);
+        auto col_offsets = position[props::col_offset_f] + (col_scale * simd::steps_v<value_t, Cols>);
 
         auto tapped = bicubic<Rows, Cols>(memory, row_offsets, col_offsets);
         return tapped;
@@ -245,41 +246,41 @@ constexpr auto interpolated_load = [](const auto& memory, auto position)
 };
 
 // Generic interpolation pipeline utilities
-// These functions operate directly on simd_blocks
+// These functions operate directly on simd::blocks
 
 // Create a sequence of values along an axis (like numpy arange)
 template <typename T, size_t rows, size_t cols>
 __attribute__((always_inline)) constexpr auto steps_col(T start, T step)
 {
-    auto row = vector_steps_v<T, cols> * step + start;
-    return simd_block<T, rows, cols, axis::col>{ row };
+    auto row = simd::steps_v<T, cols> * step + start;
+    return simd::block<T, rows, cols, axis::col>{ row };
 }
 
 template <typename T, size_t rows, size_t cols>
 __attribute__((always_inline)) constexpr auto steps_row(T start, T step)
 {
-    auto col = vector_steps_v<T, rows> * step + start;
-    return simd_block<T, rows, cols, axis::row>{ col };
+    auto col = simd::steps_v<T, rows> * step + start;
+    return simd::block<T, rows, cols, axis::row>{ col };
 }
 
 // Replicate each value to 4 values with offsets (PURE BROADCASTING!)
 template <typename T, size_t rows, size_t cols, axis ax>
-__attribute__((always_inline, flatten)) constexpr auto replicate_4x_with_offsets(const simd_block<T, rows, cols, ax>& input, T offset0, T offset1, T offset2, T offset3)
+__attribute__((always_inline, flatten)) constexpr auto replicate_4x_with_offsets(const simd::block<T, rows, cols, ax>& input, T offset0, T offset1, T offset2, T offset3)
 {
     // Create a 4×1 offset vector: [offset0, offset1, offset2, offset3]
-    simd_block<T, 4, 1, ax> offsets{};
+    simd::block<T, 4, 1, ax> offsets{};
     offsets.set(0, 0, offset0);
     offsets.set(1, 0, offset1);
     offsets.set(2, 0, offset2);
     offsets.set(3, 0, offset3);
 
     // Create a 1×cols "row" for each input row, then broadcast with 4×1 offsets
-    simd_block<T, rows * 4, cols, ax> result{};
+    simd::block<T, rows * 4, cols, ax> result{};
 
     for (size_t input_row = 0; input_row < rows; ++input_row)
     {
         // Extract this row as 1×cols
-        simd_block<T, 1, cols, ax> row_vec{};
+        simd::block<T, 1, cols, ax> row_vec{};
         for (size_t c = 0; c < cols; ++c)
         {
             row_vec.set(0, c, input[input_row, c]);
@@ -303,20 +304,20 @@ __attribute__((always_inline, flatten)) constexpr auto replicate_4x_with_offsets
 
 // Replicate each value to 4 identical values
 template <typename T, size_t rows, size_t cols, axis ax>
-constexpr auto replicate_4x(const simd_block<T, rows, cols, ax>& input)
+constexpr auto replicate_4x(const simd::block<T, rows, cols, ax>& input)
 {
     return replicate_4x_with_offsets(input, T{ 0 }, T{ 0 }, T{ 0 }, T{ 0 });
 }
 
 // Extract every 4th value starting at offset N (OPTIMIZED)
 template <size_t offset, typename T, size_t rows, size_t cols, axis ax>
-constexpr auto extract_every_4th(const simd_block<T, rows, cols, ax>& input)
+constexpr auto extract_every_4th(const simd::block<T, rows, cols, ax>& input)
 {
     static_assert(rows % 4 == 0, "Input rows must be divisible by 4");
     static_assert(offset < 4, "Offset must be less than 4");
 
     constexpr size_t output_rows = rows / 4;
-    simd_block<T, output_rows, cols, ax> result{};
+    simd::block<T, output_rows, cols, ax> result{};
 
     // Direct vectorized extraction (compiler should optimize this well)
     for (size_t r = 0; r < output_rows; ++r)
@@ -332,12 +333,12 @@ constexpr auto extract_every_4th(const simd_block<T, rows, cols, ax>& input)
 
 // // Load multiple values based on index blocks
 // template <typename T, size_t memory_rows, size_t memory_cols, size_t idx_rows, size_t idx_cols, axis memory_ax, axis idx_ax>
-// constexpr auto load_n(const simd_block<T, memory_rows, memory_cols, memory_ax>& memory, const simd_block<int64_t, idx_rows, idx_cols, idx_ax>& row_indices, const simd_block<int64_t, idx_rows, idx_cols, idx_ax>& col_indices)
+// constexpr auto load_n(const simd::block<T, memory_rows, memory_cols, memory_ax>& memory, const simd::block<int64_t, idx_rows, idx_cols, idx_ax>& row_indices, const simd::block<int64_t, idx_rows, idx_cols, idx_ax>& col_indices)
 // {
 //     auto clamped_rows = math::clamp(row_indices.value, cv<0.0>, row_indices.value);
 //     auto clamped_cols = math::clamp(col_indices.value, cv<0.0>, row_indices.value);
 
-//     return iterated_make<simd_block<T, idx_rows, idx_cols, idx_ax>, idx_rows, idx_cols>(
+//     return iterated_make<simd::block<T, idx_rows, idx_cols, idx_ax>, idx_rows, idx_cols>(
 //         [&]<size_t r, size_t c>()
 //         {
 //             auto row_idx = static_cast<size_t>(row_indices[r, c]);
@@ -352,16 +353,16 @@ constexpr auto extract_every_4th(const simd_block<T, rows, cols, ax>& input)
 // }
 
 // Function 1: Compute interpolation indices and fractions (OPTIMIZED)
-// Input: simd_block<double, rows, cols> of floating point positions
-// Output: tuple of 4 simd_blocks for bilinear interpolation
+// Input: simd::block<double, rows, cols> of floating point positions
+// Output: tuple of 4 simd::blocks for bilinear interpolation
 template <size_t rows, size_t cols, axis ax>
 __attribute__((always_inline)) constexpr auto compute_interpolation_indices(const auto& row_positions, const auto& col_positions)
 {
     using value_t = float;
 
     // Integer parts (floor) - use vectorized operations instead of iteration
-    auto row_base = simd_block_cast<int64_t>(row_positions);
-    auto col_base = simd_block_cast<int64_t>(col_positions);
+    auto row_base = simd::block_cast<int64_t>(row_positions);
+    auto col_base = simd::block_cast<int64_t>(col_positions);
 
     // Create the 4 corner indices by replicating and offsetting
     // Each position becomes 4 positions arranged as:
@@ -373,8 +374,8 @@ __attribute__((always_inline)) constexpr auto compute_interpolation_indices(cons
     static_assert(col_indices.cols == cols, "Column indices must have 4x the number of rows");
 
     // Now we can use vectorized subtraction
-    auto row_fracs = row_positions - simd_block_cast<value_t>(row_base);
-    auto col_fracs = col_positions - simd_block_cast<value_t>(col_base);
+    auto row_fracs = row_positions - simd::block_cast<value_t>(row_base);
+    auto col_fracs = col_positions - simd::block_cast<value_t>(col_base);
 
     // Replicate fractions to match the 4x expanded size
     auto row_frac_block = replicate_4x(row_fracs);
@@ -384,8 +385,8 @@ __attribute__((always_inline)) constexpr auto compute_interpolation_indices(cons
 }
 
 // Function 2: Fold interpolated values back to original size
-// Input: simd_block<T, rows*4, cols> of loaded values and fraction blocks
-// Output: simd_block<T, rows, cols> of interpolated values
+// Input: simd::block<T, rows*4, cols> of loaded values and fraction blocks
+// Output: simd::block<T, rows, cols> of interpolated values
 template <typename T, size_t rows, size_t cols, axis ax>
 __attribute__((always_inline)) constexpr auto bilinear_fold(const auto& values_4x, const auto& row_fracs, auto& col_fracs)
 {
@@ -404,7 +405,7 @@ __attribute__((always_inline)) constexpr auto bilinear_fold(const auto& values_4
 
     // Bilinear interpolation using vectorized operations (MUCH FASTER)
     // Create constant blocks for 1.0
-    simd_block<T, rows, cols, ax> ones{ 1.0 };
+    simd::block<T, rows, cols, ax> ones{ 1.0 };
 
     // Compute (1.0 - fractions) vectorized
     auto inv_row_frac = ones - row_frac;
@@ -419,7 +420,7 @@ __attribute__((always_inline)) constexpr auto bilinear_fold(const auto& values_4
     // if constexpr (std::is_same_v<T, double>) {
     //     return interpolated;
     // } else {
-    //     simd_block<T, rows, cols, ax> result{};
+    //     simd::block<T, rows, cols, ax> result{};
     //     for (size_t r = 0; r < rows; ++r) {
     //         for (size_t c = 0; c < cols; ++c) {
     //             result.set(r, c, static_cast<T>(interpolated[r, c]));

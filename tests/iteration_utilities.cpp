@@ -23,12 +23,12 @@ TEST_CASE("Iteration Utilities - Basic block Operations")
             });
 
         // Verify the pattern: {{0, 1, 2}, {10, 11, 12}}
-        REQUIRE(coord_block.at(0, 0) == 0);
-        REQUIRE(coord_block.at(0, 1) == 1);
-        REQUIRE(coord_block.at(0, 2) == 2);
-        REQUIRE(coord_block.at(1, 0) == 10);
-        REQUIRE(coord_block.at(1, 1) == 11);
-        REQUIRE(coord_block.at(1, 2) == 12);
+        CHECK(coord_block.at(0, 0) == 0);
+        CHECK(coord_block.at(0, 1) == 1);
+        CHECK(coord_block.at(0, 2) == 2);
+        CHECK(coord_block.at(1, 0) == 10);
+        CHECK(coord_block.at(1, 1) == 11);
+        CHECK(coord_block.at(1, 2) == 12);
     }
 
     SECTION("Identity Matrix")
@@ -41,10 +41,10 @@ TEST_CASE("Iteration Utilities - Basic block Operations")
             });
 
         // Verify identity pattern: {{1, 0}, {0, 1}}
-        REQUIRE(identity_2x2.at(0, 0) == 1);
-        REQUIRE(identity_2x2.at(0, 1) == 0);
-        REQUIRE(identity_2x2.at(1, 0) == 0);
-        REQUIRE(identity_2x2.at(1, 1) == 1);
+        CHECK(identity_2x2.at(0, 0) == 1);
+        CHECK(identity_2x2.at(0, 1) == 0);
+        CHECK(identity_2x2.at(1, 0) == 0);
+        CHECK(identity_2x2.at(1, 1) == 1);
     }
 
     SECTION("Powers of 2")
@@ -57,10 +57,10 @@ TEST_CASE("Iteration Utilities - Basic block Operations")
             });
 
         // Verify powers: {1, 2, 4, 8}
-        REQUIRE(powers_block.at(0, 0) == 1);
-        REQUIRE(powers_block.at(0, 1) == 2);
-        REQUIRE(powers_block.at(0, 2) == 4);
-        REQUIRE(powers_block.at(0, 3) == 8);
+        CHECK(powers_block.at(0, 0) == 1);
+        CHECK(powers_block.at(0, 1) == 2);
+        CHECK(powers_block.at(0, 2) == 4);
+        CHECK(powers_block.at(0, 3) == 8);
     }
 
     SECTION("Transpose Pattern")
@@ -73,12 +73,12 @@ TEST_CASE("Iteration Utilities - Basic block Operations")
             });
 
         // Verify column-major fill: {{0, 3}, {1, 4}, {2, 5}}
-        REQUIRE(transpose_pattern.at(0, 0) == 0);
-        REQUIRE(transpose_pattern.at(0, 1) == 3);
-        REQUIRE(transpose_pattern.at(1, 0) == 1);
-        REQUIRE(transpose_pattern.at(1, 1) == 4);
-        REQUIRE(transpose_pattern.at(2, 0) == 2);
-        REQUIRE(transpose_pattern.at(2, 1) == 5);
+        CHECK(transpose_pattern.at(0, 0) == 0);
+        CHECK(transpose_pattern.at(0, 1) == 3);
+        CHECK(transpose_pattern.at(1, 0) == 1);
+        CHECK(transpose_pattern.at(1, 1) == 4);
+        CHECK(transpose_pattern.at(2, 0) == 2);
+        CHECK(transpose_pattern.at(2, 1) == 5);
     }
 
     SECTION("Value Duplication")
@@ -91,9 +91,9 @@ TEST_CASE("Iteration Utilities - Basic block Operations")
             });
 
         // Verify all values are 42: {{42}, {42}, {42}}
-        REQUIRE(duplicated_row.at(0, 0) == 42);
-        REQUIRE(duplicated_row.at(1, 0) == 42);
-        REQUIRE(duplicated_row.at(2, 0) == 42);
+        CHECK(duplicated_row.at(0, 0) == 42);
+        CHECK(duplicated_row.at(1, 0) == 42);
+        CHECK(duplicated_row.at(2, 0) == 42);
     }
 }
 
@@ -111,10 +111,10 @@ TEST_CASE("Iteration Utilities - Pattern Generation")
             });
 
         // Verify checkerboard pattern
-        REQUIRE(checkerboard.at(0, 0) == 1); // (0+0)%2 == 0
-        REQUIRE(checkerboard.at(0, 1) == 0); // (0+1)%2 == 1
-        REQUIRE(checkerboard.at(1, 0) == 0); // (1+0)%2 == 1
-        REQUIRE(checkerboard.at(1, 1) == 1); // (1+1)%2 == 0
+        CHECK(checkerboard.at(0, 0) == 1); // (0+0)%2 == 0
+        CHECK(checkerboard.at(0, 1) == 0); // (0+1)%2 == 1
+        CHECK(checkerboard.at(1, 0) == 0); // (1+0)%2 == 1
+        CHECK(checkerboard.at(1, 1) == 1); // (1+1)%2 == 0
     }
 
     SECTION("Horizontal Gradient")
@@ -163,10 +163,10 @@ TEST_CASE("Iteration Utilities - Pattern Generation")
             });
 
         // Verify some bitwise AND results
-        REQUIRE(binary_pattern.at(0, 0) == 0); // 0 & 0 = 0
-        REQUIRE(binary_pattern.at(1, 1) == 1); // 1 & 1 = 1
-        REQUIRE(binary_pattern.at(2, 1) == 0); // 2 & 1 = 0
-        REQUIRE(binary_pattern.at(3, 2) == 1); // 3 & 2 = 2 (non-zero)
+        CHECK(binary_pattern.at(0, 0) == 0); // 0 & 0 = 0
+        CHECK(binary_pattern.at(1, 1) == 1); // 1 & 1 = 1
+        CHECK(binary_pattern.at(2, 1) == 0); // 2 & 1 = 0
+        CHECK(binary_pattern.at(3, 2) == 1); // 3 & 2 = 2 (non-zero)
     }
 
     SECTION("Modular Arithmetic Pattern")
@@ -179,9 +179,9 @@ TEST_CASE("Iteration Utilities - Pattern Generation")
             });
 
         // Verify some modular arithmetic results
-        REQUIRE(mod_pattern.at(0, 0) == 0); // (0 + 2*0) % 5 = 0
-        REQUIRE(mod_pattern.at(1, 1) == 3); // (1 + 2*1) % 5 = 3
-        REQUIRE(mod_pattern.at(2, 2) == 1); // (2 + 2*2) % 5 = 1
+        CHECK(mod_pattern.at(0, 0) == 0); // (0 + 2*0) % 5 = 0
+        CHECK(mod_pattern.at(1, 1) == 3); // (1 + 2*1) % 5 = 3
+        CHECK(mod_pattern.at(2, 2) == 1); // (2 + 2*2) % 5 = 1
     }
 }
 
@@ -203,10 +203,10 @@ TEST_CASE("Iteration Utilities - Advanced Operations")
             });
 
         // Verify 3D to 1D flattening
-        REQUIRE(volume_slice.at(0, 0) == 0); // x=0, y=0, z=0
-        REQUIRE(volume_slice.at(1, 0) == 1); // x=0, y=0, z=1
-        REQUIRE(volume_slice.at(2, 0) == 10); // x=0, y=1, z=0
-        REQUIRE(volume_slice.at(4, 0) == 100); // x=1, y=0, z=0
+        CHECK(volume_slice.at(0, 0) == 0); // x=0, y=0, z=0
+        CHECK(volume_slice.at(1, 0) == 1); // x=0, y=0, z=1
+        CHECK(volume_slice.at(2, 0) == 10); // x=0, y=1, z=0
+        CHECK(volume_slice.at(4, 0) == 100); // x=1, y=0, z=0
     }
 
     SECTION("Matrix Transpose")
@@ -229,9 +229,9 @@ TEST_CASE("Iteration Utilities - Advanced Operations")
             });
 
         // Verify transpose
-        REQUIRE(original_matrix.at(0, 1) == transposed_matrix.at(1, 0));
-        REQUIRE(original_matrix.at(1, 2) == transposed_matrix.at(2, 1));
-        REQUIRE(original_matrix.at(2, 0) == transposed_matrix.at(0, 2));
+        CHECK(original_matrix.at(0, 1) == transposed_matrix.at(1, 0));
+        CHECK(original_matrix.at(1, 2) == transposed_matrix.at(2, 1));
+        CHECK(original_matrix.at(2, 0) == transposed_matrix.at(0, 2));
     }
 
     SECTION("Gaussian Kernel Generation")
@@ -249,8 +249,8 @@ TEST_CASE("Iteration Utilities - Advanced Operations")
 
         // Verify center has maximum value
         double center_val = gaussian_kernel.at(1, 1);
-        REQUIRE(center_val > gaussian_kernel.at(0, 0)); // Center > corner
-        REQUIRE(center_val > gaussian_kernel.at(0, 1)); // Center > edge
+        CHECK(center_val > gaussian_kernel.at(0, 0)); // Center > corner
+        CHECK(center_val > gaussian_kernel.at(0, 1)); // Center > edge
         REQUIRE_THAT(center_val, WithinAbs(1.0, 1e-10)); // Center should be ~1.0
     }
 
@@ -267,10 +267,10 @@ TEST_CASE("Iteration Utilities - Advanced Operations")
             });
 
         // Verify some spiral pattern values
-        REQUIRE(spiral_pattern.at(0, 0) == 5);
-        REQUIRE(spiral_pattern.at(0, 3) == 2);
-        REQUIRE(spiral_pattern.at(2, 3) == 0);
-        REQUIRE(spiral_pattern.at(3, 2) == 10);
+        CHECK(spiral_pattern.at(0, 0) == 5);
+        CHECK(spiral_pattern.at(0, 3) == 2);
+        CHECK(spiral_pattern.at(2, 3) == 0);
+        CHECK(spiral_pattern.at(3, 2) == 10);
     }
 }
 
@@ -288,12 +288,12 @@ TEST_CASE("Iteration Utilities - iterated_nested for block Construction")
             });
 
         // Verify the pattern: {{0, 1, 2}, {10, 11, 12}}
-        REQUIRE(coord_block.at(0, 0) == 0);
-        REQUIRE(coord_block.at(0, 1) == 1);
-        REQUIRE(coord_block.at(0, 2) == 2);
-        REQUIRE(coord_block.at(1, 0) == 10);
-        REQUIRE(coord_block.at(1, 1) == 11);
-        REQUIRE(coord_block.at(1, 2) == 12);
+        CHECK(coord_block.at(0, 0) == 0);
+        CHECK(coord_block.at(0, 1) == 1);
+        CHECK(coord_block.at(0, 2) == 2);
+        CHECK(coord_block.at(1, 0) == 10);
+        CHECK(coord_block.at(1, 1) == 11);
+        CHECK(coord_block.at(1, 2) == 12);
     }
 
     SECTION("Mathematical Functions")
@@ -306,11 +306,11 @@ TEST_CASE("Iteration Utilities - iterated_nested for block Construction")
             });
 
         // Verify multiplication table values
-        REQUIRE(mult_table.at(0, 0) == 1); // 1 * 1
-        REQUIRE(mult_table.at(0, 1) == 2); // 1 * 2
-        REQUIRE(mult_table.at(1, 0) == 2); // 2 * 1
-        REQUIRE(mult_table.at(2, 2) == 9); // 3 * 3
-        REQUIRE(mult_table.at(3, 3) == 16); // 4 * 4
+        CHECK(mult_table.at(0, 0) == 1); // 1 * 1
+        CHECK(mult_table.at(0, 1) == 2); // 1 * 2
+        CHECK(mult_table.at(1, 0) == 2); // 2 * 1
+        CHECK(mult_table.at(2, 2) == 9); // 3 * 3
+        CHECK(mult_table.at(3, 3) == 16); // 4 * 4
     }
 
     SECTION("Boolean Logic Construction")
@@ -323,10 +323,10 @@ TEST_CASE("Iteration Utilities - iterated_nested for block Construction")
             });
 
         // Verify XOR truth table: {{0^0, 0^1}, {1^0, 1^1}} = {{0, 1}, {1, 0}}
-        REQUIRE(xor_table.at(0, 0) == 0); // 0 ^ 0 = 0
-        REQUIRE(xor_table.at(0, 1) == 1); // 0 ^ 1 = 1
-        REQUIRE(xor_table.at(1, 0) == 1); // 1 ^ 0 = 1
-        REQUIRE(xor_table.at(1, 1) == 0); // 1 ^ 1 = 0
+        CHECK(xor_table.at(0, 0) == 0); // 0 ^ 0 = 0
+        CHECK(xor_table.at(0, 1) == 1); // 0 ^ 1 = 1
+        CHECK(xor_table.at(1, 0) == 1); // 1 ^ 0 = 1
+        CHECK(xor_table.at(1, 1) == 0); // 1 ^ 1 = 0
     }
 
     SECTION("Floating Point Construction")
@@ -358,11 +358,11 @@ TEST_CASE("Iteration Utilities - iterated_nested for block Construction")
             });
 
         // Verify sequence values
-        REQUIRE(fibonacci_like.at(0, 0) == 0); // J=0
-        REQUIRE(fibonacci_like.at(0, 1) == 1); // J=1
-        REQUIRE(fibonacci_like.at(0, 2) == 3); // J=2: 4-2+1=3
-        REQUIRE(fibonacci_like.at(0, 3) == 7); // J=3: 9-3+1=7
-        REQUIRE(fibonacci_like.at(0, 4) == 13); // J=4: 16-4+1=13
+        CHECK(fibonacci_like.at(0, 0) == 0); // J=0
+        CHECK(fibonacci_like.at(0, 1) == 1); // J=1
+        CHECK(fibonacci_like.at(0, 2) == 3); // J=2: 4-2+1=3
+        CHECK(fibonacci_like.at(0, 3) == 7); // J=3: 9-3+1=7
+        CHECK(fibonacci_like.at(0, 4) == 13); // J=4: 16-4+1=13
     }
 
     SECTION("Complex Pattern Construction")
@@ -375,9 +375,9 @@ TEST_CASE("Iteration Utilities - iterated_nested for block Construction")
             });
 
         // Verify some pattern values
-        REQUIRE(complex_pattern.at(0, 0) == 0); // (0+0)^2 + (0*0)%3 = 0 + 0 = 0
-        REQUIRE(complex_pattern.at(1, 1) == 5); // (1+1)^2 + (1*1)%3 = 4 + 1 = 5
-        REQUIRE(complex_pattern.at(2, 1) == 11); // (2+1)^2 + (2*1)%3 = 9 + 2 = 11
-        REQUIRE(complex_pattern.at(2, 2) == 17); // (2+2)^2 + (2*2)%3 = 16 + 1 = 17
+        CHECK(complex_pattern.at(0, 0) == 0); // (0+0)^2 + (0*0)%3 = 0 + 0 = 0
+        CHECK(complex_pattern.at(1, 1) == 5); // (1+1)^2 + (1*1)%3 = 4 + 1 = 5
+        CHECK(complex_pattern.at(2, 1) == 11); // (2+1)^2 + (2*1)%3 = 9 + 2 = 11
+        CHECK(complex_pattern.at(2, 2) == 17); // (2+2)^2 + (2*2)%3 = 16 + 1 = 17
     }
 }

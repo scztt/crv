@@ -248,8 +248,8 @@ constexpr auto sz2 = sz.as_const(props::rows, cv<123u>);
 //         {
 //             call_count++;
 
-//             assert(is_constant_value<decltype(props[props::rows])> || !row_hoist.includes(props[props::rows]));
-//             assert(is_constant_value<decltype(props[props::cols])> || !col_hoist.includes(props[props::cols]));
+//             assert(is_cv_any<decltype(props[props::rows])> || !row_hoist.includes(props[props::rows]));
+//             assert(is_cv_any<decltype(props[props::cols])> || !col_hoist.includes(props[props::cols]));
 
 //             return std::make_pair(props[props::rows].get(), props[props::cols].get());
 //         },
@@ -283,7 +283,7 @@ constexpr auto sz2 = sz.as_const(props::rows, cv<123u>);
 //     {
 //         if constexpr (all_constant)
 //         {
-//             size_t arr[] = { Sizes::const_value... };
+//             size_t arr[] = { Sizes::static_value... };
 //             size_t m     = 0;
 //             for (auto x : arr)
 //                 m = std::max(m, x);
@@ -753,7 +753,7 @@ constexpr auto sz2 = sz.as_const(props::rows, cv<123u>);
 //     for (size_t k = 0; k < Width; ++k)
 //         ramp[k] = static_cast<T>(k);
 
-//     if constexpr (is_constant_value<decltype(start)>)
+//     if constexpr (is_cv_any<decltype(start)>)
 //     {
 //         auto rampInstance = start.get() + ramp;
 //         return rampInstance;
@@ -784,7 +784,7 @@ constexpr auto length    = tag_spec{ type_code_v<u32>, options{ tag_v<struct len
 constexpr std::array<float, 5> foo{ 1.0, 2.0, 3.0, 4.0 };
 constexpr auto foo_cv  = property<props::data_ptr<float>>::make(cv<&foo[0]>);
 const auto foo_cv_plus = foo_cv + 4;
-static_assert(is_constant_value<decltype(foo_cv)>);
+static_assert(is_cv_any<decltype(foo_cv)>);
 
 template <typename T>
 struct memory_util
@@ -833,7 +833,7 @@ struct memory_util
         const auto ptr     = p.prop(props::data_ptr<T>) + index;
         const auto aligned = is_aligned<N>(index);
 
-        if constexpr (is_constant_value<decltype(aligned)> && aligned.get())
+        if constexpr (is_cv_any<decltype(aligned)> && aligned.get())
         {
             return *reinterpret_cast<const simd::vector<T, N>*>(ptr.get());
         }
@@ -1027,8 +1027,8 @@ struct memory_mixin
             }
 
             // Optimized strided loads using platform intrinsics
-            static_assert(is_constant_value<decltype(stride)>);
-            if constexpr (is_constant_value<decltype(stride)>)
+            static_assert(is_cv_any<decltype(stride)>);
+            if constexpr (is_cv_any<decltype(stride)>)
             {
                 constexpr auto stride_val = stride.get();
                 if constexpr (stride_val == 2 && std::is_same_v<ResultType, simd::vector<float, TotalValues>>)
@@ -1216,7 +1216,7 @@ static_assert(util::new_alignment(mem, cv<1>) == 4);
 static_assert(util::is_aligned<4>(mem, cv<0>) == true);
 static_assert(util::is_aligned<4>(mem, cv<4>) == true);
 static_assert(util::is_aligned<4>(mem, cv<1>) == false);
-static_assert(is_constant_value<decltype(util::is_aligned<4>(mem, cv<0>))>);
+static_assert(is_cv_any<decltype(util::is_aligned<4>(mem, cv<0>))>);
 constexpr auto mem_incremented = mem.increment(cv<1>);
 static_assert(mem_incremented.prop(props::data_ptr<float>) == cv<&arr[1]>);
 static_assert(mem_incremented.prop(props::alignment) == 4);
@@ -1227,7 +1227,7 @@ constexpr auto memory_prop_construct_test = memory_prop::make(mem);
 constexpr auto arr_mem = bounded_memory<float>::make(cv<&arr[0]>, cv<0>, cv<8>);
 static_assert(arr_mem.slice(cv<4>, cv<2>).prop(props::alignment) == 0);
 static_assert(arr_mem.slice(cv<5>, cv<2>).prop(props::alignment) == 4);
-static_assert(is_constant_value<decltype(arr_mem.slice(cv<5>, cv<2>).prop(props::alignment))>);
+static_assert(is_cv_any<decltype(arr_mem.slice(cv<5>, cv<2>).prop(props::alignment))>);
 static_assert(arr_mem.slice(cv<5>, cv<2>).prop(props::alignment) == 4);
 static_assert(arr_mem.slice(cv<1>, cv<4>).slice(cv<3>, cv<1>).prop(props::alignment) == 16);
 static_assert(arr_mem[cv<2>, cv<4>].prop(props::length) == 2u);
@@ -1977,10 +1977,10 @@ private:
 
 // Deduction guides for polynomial
 template <typename Axis, typename... Args>
-polynomial(Axis, Args...) -> polynomial<Axis::const_value, Args...>;
+polynomial(Axis, Args...) -> polynomial<Axis::static_value, Args...>;
 
 template <typename Axis, typename... Args>
-polynomial(Axis, std::tuple<Args...>) -> polynomial<Axis::const_value, Args...>;
+polynomial(Axis, std::tuple<Args...>) -> polynomial<Axis::static_value, Args...>;
 
 template <typename T>
 concept is_tuple = requires(T t) {
@@ -2190,8 +2190,8 @@ constexpr auto mul(PolyA a, PolyB b)
 // template <typename T>
 // constexpr auto valueOf(T x)
 // {
-//     if constexpr (is_constant_value<T>)
-//         return T::const_value;
+//     if constexpr (is_cv_any<T>)
+//         return T::static_value;
 //     else
 //         return x;
 // }

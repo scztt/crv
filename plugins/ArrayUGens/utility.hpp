@@ -80,52 +80,45 @@ constexpr auto merge_tuples(Func func, std::tuple<As...> a, std::tuple<Bs...> b)
 template <typename... As, typename... Bs>
 constexpr auto add_tuples(const std::tuple<As...>& a, const std::tuple<Bs...>& b)
 {
-    constexpr auto callable_opts = options<no_tag{}, cv<mixin_options::callable>>{};
+    constexpr auto opts = options<no_tag{}, cv<mixin_options::callable>>{};
     constexpr auto add =
         cv<[](const auto&... args)
            {
                return (args + ...);
            },
-           callable_opts>;
+           opts>;
     return merge_tuples(add, a, b);
 }
 
 template <typename... As, typename... Bs>
 constexpr auto sub_tuples(const std::tuple<As...>& a, const std::tuple<Bs...>& b)
 {
-    constexpr auto callable_opts = options<no_tag{}, cv<mixin_options::callable>>{};
+    constexpr auto opts = options<no_tag{}, cv<mixin_options::callable>>{};
     constexpr auto sub =
         cv<[](const auto&... args)
            {
                return (args - ...);
            },
-           callable_opts>;
+           opts>;
     return merge_tuples(sub, a, b);
 }
 
 template <typename... As, typename... Bs>
 constexpr auto mul_tuples(std::tuple<As...> a, std::tuple<Bs...> b)
 {
-    constexpr auto callable_opts = options<no_tag{}, cv<mixin_options::callable>>{};
-    auto multiply =
-        cv<[](auto a, auto b)
-           {
-               return a * b;
-           },
-           callable_opts>;
     return multiply_coefficients_pure(a, b);
 }
 
 template <typename... As, typename... Bs>
 constexpr auto div_tuples(std::tuple<As...> a, std::tuple<Bs...> b)
 {
-    constexpr auto callable_opts = options<no_tag{}, cv<mixin_options::callable>>{};
+    constexpr auto opts = options<no_tag{}, cv<mixin_options::callable>>{};
     auto divide =
         cv<[](auto a, auto b)
            {
                return a / b;
            },
-           callable_opts>;
+           opts>;
     constexpr auto result = cross_merge_tuples_impl<0>(divide, a, b, std::make_index_sequence<sizeof...(As)>{}, std::make_index_sequence<sizeof...(Bs)>{});
 }
 
@@ -185,24 +178,22 @@ constexpr auto add_if_power_matches(const TupleA a, const TupleB b)
 
 inline void static_test_2()
 {
-    constexpr auto a = std::make_tuple(cv<0.0>, cv<1.0>);
-    constexpr auto b = std::make_tuple(cv<3.0>, cv<5.0>);
+    constexpr auto a = std::make_tuple(cv<0.0f>, cv<1.0f>);
+    constexpr auto b = std::make_tuple(cv<3.0f>, cv<5.0f>);
 
     auto c = add_tuples(a, b);
-    static_assert(is_constant_value<decltype(std::get<0>(c))>);
+    static_assert(is_cv_any<decltype(std::get<0>(c))>);
 
-    auto d = multiply_coefficients_pure(std::make_tuple(cv<1.0>, cv<2.0>, cv<3.0>), std::make_tuple(cv<4.0>, cv<5.0>, cv<6.0>));
+    auto d = multiply_coefficients_pure(std::make_tuple(cv<1.0f>, cv<2.0f>, cv<3.0f>), std::make_tuple(cv<4.0f>, cv<5.0f>, cv<6.0f>));
     static_assert(std::tuple_size_v<decltype(d)> == 5);
-    static_assert(is_constant_value<decltype(std::get<0>(d))>);
+    static_assert(is_cv_any<decltype(std::get<0>(d))>);
 
     // TODO: Fix polynomial multiplication - currently broken
     // static_assert(4.0 == std::get<0>(d));
-    using T = decltype(cv<3.0> * cv<1.0>);
 
-    constexpr auto t  = T{};
-    constexpr auto a1 = std::make_tuple(cv<1.0>, cv<2.0>);
-    constexpr auto b1 = std::make_tuple(cv<3.0>, cv<4.0>);
-    auto result       = multiply_coefficients_pure(a1, b1);
+    constexpr auto a1 = std::make_tuple(cv<1.0f>, cv<2.0f>);
+    constexpr auto b1 = std::make_tuple(cv<3.0f>, cv<4.0f>);
+    (void)multiply_coefficients_pure(a1, b1);
 
     // TODO: Fix polynomial multiplication - currently broken
     // static_assert(3.0 == std::get<0>(result));

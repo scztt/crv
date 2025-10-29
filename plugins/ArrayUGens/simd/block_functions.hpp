@@ -1,10 +1,11 @@
 #pragma once
 
-#include "util/apply_values.hpp"
 #include <basic_types.hpp>
+#include <compile_time_values.hpp>
 #include <numerics.hpp>
 #include <simd/block.hpp>
 #include <simd/vector_functions.hpp>
+#include <util/apply_values.hpp>
 
 // ==============================================================================
 //                           SIMD BLOCK FUNCTIONS
@@ -14,6 +15,7 @@ namespace simd
 {
 
 namespace detail
+
 {
 // ==============================================================================
 //                           BLOCK CONCATENATION OPERATIONS
@@ -25,7 +27,7 @@ inline auto hcat(const block<T, rows, cols1, in_axis>& left, const block<T, rows
 {
     vector<T, rows*(cols1 + cols2)> result;
 
-    if constexpr (in_axis == axis::row)
+    if constexpr (in_axis == axis::col)
     {
         for (size_t r = 0; r < rows; ++r)
         {
@@ -41,9 +43,14 @@ inline auto hcat(const block<T, rows, cols1, in_axis>& left, const block<T, rows
     }
     else
     {
-        auto left_row  = block<T, rows, cols1, axis::row>(left);
-        auto right_row = block<T, rows, cols2, axis::row>(right);
-        return block<T, rows, cols1 + cols2, in_axis>(left.raw(), right.raw());
+        for (int i = 0; i < left.size(); ++i)
+        {
+            result[i] = left.raw()[i];
+        }
+        for (int i = 0; i < right.size(); ++i)
+        {
+            result[i + left.size()] = right.raw()[i];
+        }
     }
 
     return block<T, rows, cols1 + cols2, in_axis>(result);
@@ -57,26 +64,29 @@ inline auto vcat(const block<T, rows1, cols, axis>& top, const block<T, rows2, c
 
     if constexpr (axis == axis::col)
     {
-        // Column-major: copy column by column
-        for (size_t c = 0; c < cols; ++c)
+        for (int i = 0; i < top.size(); ++i)
         {
-            for (size_t r = 0; r < rows1; ++r)
-            {
-                result[c * (rows1 + rows2) + r] = top.at(r, c);
-            }
-            for (size_t r = 0; r < rows2; ++r)
-            {
-                result[c * (rows1 + rows2) + rows1 + r] = bottom.at(r, c);
-            }
+            result[i] = top.raw()[i];
+        }
+        for (int i = 0; i < bottom.size(); ++i)
+        {
+            result[i + top.size()] = bottom.raw()[i];
         }
     }
     else
     {
-        // Row-major: convert to column-major, concatenate, convert back
-        auto top_col    = block<T, rows1, cols, axis::col>(top);
-        auto bottom_col = block<T, rows2, cols, axis::col>(bottom);
-        auto result_col = vcat(top_col, bottom_col);
-        return block<T, rows1 + rows2, cols, axis>(result_col);
+        for (size_t c = 0; c < cols; ++c)
+        {
+            auto total_rows = (rows1 + rows2);
+            for (size_t r = 0; r < rows1; ++r)
+            {
+                result[c * total_rows + r] = top.at(r, c);
+            }
+            for (size_t r = 0; r < rows2; ++r)
+            {
+                result[c * total_rows + rows1 + r] = bottom.at(r, c);
+            }
+        }
     }
 
     return block<T, rows1 + rows2, cols, axis>(result);
@@ -125,16 +135,16 @@ inline auto slice(const block<T, src_rows, src_cols, axis>& source, size_t start
 template <typename T, size_t rows, size_t cols, axis axis_v>
 inline auto transpose_block(const block<T, rows, cols, axis_v>& input_block)
 {
-    constexpr axis target_axis = (axis_v == axis::row) ? axis::col : axis::row;
-    auto transposed_vec        = transpose<T, rows, cols>(input_block.raw());
-    return block<T, cols, rows, target_axis>(transposed_vec);
+    // SUBTLE: if we transpose a 2x4 block stored by col, we can return a 4x2 by row and keep the same memory.
+    constexpr auto new_axis = (axis_v == axis::col) ? axis::row : axis::col;
+    return block<T, cols, rows, new_axis>(input_block.raw());
 }
 
 template <typename T, size_t rows, size_t cols, axis axis_v>
-inline auto transpose_block_values(const block<T, rows, cols, axis_v>& input_block)
+inline auto transpose_block_memory(const block<T, rows, cols, axis_v>& input_block)
 {
-    auto result = transpose_block(input_block);
-    return block<T, rows, cols, axis_v>{ result.raw() };
+    constexpr auto new_axis = (axis_v == axis::col) ? axis::row : axis::col;
+    return block<T, rows, cols, new_axis>{ input_block };
 }
 
 // ==============================================================================
@@ -164,7 +174,7 @@ decltype(auto) for_each(func_t function, blocks_t... blocks)
 template <typename row_t, typename col_t, typename Op>
 constexpr auto broadcast_op(const row_t& row_vec, const col_t& col_vec, Op op)
 {
-    using result_t = block<typename row_t::value_type, row_t::cols, col_t::rows, axis::col>;
+    using result_t = block<typename row_t::value_type, col_t::rows, row_t::cols, axis::col>;
     result_t result{};
 
     for (size_t row = 0; row < result_t::rows; ++row)
@@ -239,7 +249,7 @@ using detail::for_each;
 using detail::hcat;
 using detail::slice;
 using detail::transpose_block;
-using detail::transpose_block_values;
+using detail::transpose_block_memory;
 using detail::vcat;
 
 using detail::broadcast_add;

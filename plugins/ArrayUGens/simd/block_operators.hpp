@@ -1,6 +1,8 @@
 #pragma once
 
+#include "string_conversions.hpp"
 #include <concepts/is.hpp>
+#include <ostream>
 #include <simd/all.hpp>
 
 // ==============================================================================
@@ -91,12 +93,6 @@ auto operator^(type lhs, type rhs)
 }
 
 template <simd::is_block type>
-auto operator<<(type lhs, type rhs)
-{
-    return type{ lhs.value << rhs.value };
-}
-
-template <simd::is_block type>
 auto operator>>(type lhs, type rhs)
 {
     return type{ lhs.value >> rhs.value };
@@ -147,7 +143,7 @@ template <simd::is_block lhs_t, simd::is_block rhs_t>
 auto operator+(lhs_t lhs, rhs_t rhs)
 {
     using result_t = decltype(lhs.value[0] + rhs.value[0]);
-    return simd::block_cast<result_t>(lhs) + simd::block_cast<result_t>(rhs);
+    return simd::block_cast<result_t>(lhs) + match_layout<lhs_t>(simd::block_cast<result_t>(rhs));
 }
 
 template <simd::is_block lhs_t, simd::is_block rhs_t>
@@ -155,7 +151,7 @@ template <simd::is_block lhs_t, simd::is_block rhs_t>
 auto operator-(lhs_t lhs, rhs_t rhs)
 {
     using result_t = decltype(lhs.value[0] - rhs.value[0]);
-    return simd::block_cast<result_t>(lhs) - simd::block_cast<result_t>(rhs);
+    return simd::block_cast<result_t>(lhs) - match_layout<lhs_t>(simd::block_cast<result_t>(rhs));
 }
 
 template <simd::is_block lhs_t, simd::is_block rhs_t>
@@ -163,7 +159,7 @@ template <simd::is_block lhs_t, simd::is_block rhs_t>
 auto operator*(lhs_t lhs, rhs_t rhs)
 {
     using result_t = decltype(lhs.value[0] * rhs.value[0]);
-    return simd::block_cast<result_t>(lhs) * simd::block_cast<result_t>(rhs);
+    return simd::block_cast<result_t>(lhs) * match_layout<lhs_t>(simd::block_cast<result_t>(rhs));
 }
 
 template <simd::is_block lhs_t, simd::is_block rhs_t>
@@ -171,7 +167,7 @@ template <simd::is_block lhs_t, simd::is_block rhs_t>
 auto operator/(lhs_t lhs, rhs_t rhs)
 {
     using result_t = decltype(lhs.value[0] / rhs.value[0]);
-    return simd::block_cast<result_t>(lhs) / simd::block_cast<result_t>(rhs);
+    return simd::block_cast<result_t>(lhs) / match_layout<lhs_t>(simd::block_cast<result_t>(rhs));
 }
 
 template <simd::is_block lhs_t, simd::is_block rhs_t>
@@ -179,7 +175,7 @@ template <simd::is_block lhs_t, simd::is_block rhs_t>
 auto operator%(lhs_t lhs, rhs_t rhs)
 {
     using result_t = decltype(lhs.value[0] % rhs.value[0]);
-    return simd::block_cast<result_t>(lhs) % simd::block_cast<result_t>(rhs);
+    return simd::block_cast<result_t>(lhs) % match_layout<lhs_t>(simd::block_cast<result_t>(rhs));
 }
 
 // ==============================================================================
@@ -244,6 +240,12 @@ template <is_arithmetic scalar_t, typename T, size_t rows_v, size_t cols_v, axis
 auto operator%(scalar_t scalar, simd::block<T, rows_v, cols_v, axis_v> value)
 {
     return apply_operator<simd::ops::mod>(scalar, value);
+}
+
+template <typename T, size_t rows, size_t cols, axis axis_v>
+std::ostream& operator<<(std::ostream& os, const simd::block<T, rows, cols, axis_v>& block)
+{
+    return os << string_conversions::to_string_compact(block);
 }
 
 } // namespace simd::detail

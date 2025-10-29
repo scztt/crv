@@ -1,5 +1,5 @@
 #include <graph_processing.hpp>
-#include <simd/block_operators.hpp>
+#include <simd/all.hpp>
 
 #include <meta_iterator.hpp>
 #include <util/Macros.h>
@@ -128,15 +128,15 @@ TEST_CASE("Code Generation Analysis", "[performance][codegen]")
 
         // Test perfect alignment
         auto result1 = test_perfect_aligned(test_data.data());
-        REQUIRE(result1(0, 0) == 1.0f);
+        CHECK(result1(0, 0) == 1.0f);
 
         // Test unaligned access
         auto result2 = test_unaligned_by_4(test_data.data());
-        REQUIRE(result2(0, 0) != 0.0f);
+        CHECK(result2(0, 0) != 0.0f);
 
         // Test broadcast patterns
         auto result3 = test_2x2_broadcast(test_data.data());
-        REQUIRE(result3(0, 0) == result3(1, 1));
+        CHECK(result3(0, 0) == result3(1, 1));
     }
 }
 
@@ -414,7 +414,7 @@ TEST_CASE("Performance Verification Tests", "[performance][verification]")
     {
         alignas(16) std::array<float, 64> test_data;
         auto ptr = reinterpret_cast<uintptr_t>(test_data.data());
-        REQUIRE(ptr % 16 == 0);
+        CHECK(ptr % 16 == 0);
     }
 
     SECTION("Code generation smoke tests")
@@ -430,10 +430,10 @@ TEST_CASE("Performance Verification Tests", "[performance][verification]")
         auto result5 = test_8_element_aligned(test_data.data());
 
         // Basic sanity checks
-        REQUIRE(result1(0, 0) > 0.0f);
-        REQUIRE(result2(0, 0) > 0.0f);
-        REQUIRE(result3(0, 0) > 0.0f);
-        REQUIRE(result4(0, 0) > 0.0f);
-        REQUIRE(result5(0, 0) > 0.0f);
+        CHECK(result1(0, 0) > 0.0f);
+        CHECK(result2(0, 0) > 0.0f);
+        CHECK(result3(0, 0) > 0.0f);
+        CHECK(result4(0, 0) > 0.0f);
+        CHECK(result5(0, 0) > 0.0f);
     }
 }

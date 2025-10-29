@@ -14,6 +14,7 @@
 #include <compile_time_values.hpp>
 #include <counter.hpp>
 #include <hash_fold.hpp>
+#include <simd/all.hpp>
 #include <type_lookup.hpp>
 
 #include <cassert>
@@ -296,7 +297,7 @@ constexpr Id get_node_id()
     {
         // CNode has id as a type parameter
         using id_type = typename T::id_t;
-        if constexpr (is_constant_value<id_type>)
+        if constexpr (is_cv_any<id_type>)
         {
             return unwrap_value(id_type{});
         }
@@ -593,7 +594,7 @@ struct CNode
     {
         static_assert(I < input_count);
         using id_at_t = std::tuple_element<I, decltype(input_ids)>::type;
-        static_assert(is_constant_value<id_at_t>);
+        static_assert(is_cv_any<id_at_t>);
         return unwrap_value(id_at_t{});
     }
 
@@ -674,16 +675,16 @@ constexpr auto make_node(auto value, auto... inputs)
     else
     {
         const auto node_id = cv_hash_fold(make_instance_id(value), make_instance_id(inputs)...);
-        // static_assert(is_constant_value<decltype(make_instance_id(value))>);
-        // static_assert((is_constant_value<decltype(make_instance_id(inputs))> && ...));
-        // static_assert(is_constant_value<decltype(node_id)>);
+        // static_assert(is_cv_any<decltype(make_instance_id(value))>);
+        // static_assert((is_cv_any<decltype(make_instance_id(inputs))> && ...));
+        // static_assert(is_cv_any<decltype(node_id)>);
 
         using instance_t = CNode<std::remove_cvref_t<decltype(value)>, std::remove_cvref_t<decltype(node_id)>, std::remove_cvref_t<decltype(make_instance_id(inputs))>...>;
 
         const auto node = instance_t{ value, make_instance_id(inputs)... };
         // static_assert(node.id == node_id);
 
-        if constexpr (is_constant_value<decltype(node.id)> || VALID_AS_TEMPLATE_ARGUMENT(node.id))
+        if constexpr (is_cv_any<decltype(node.id)> || VALID_AS_TEMPLATE_ARGUMENT(node.id))
         {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-variable"
@@ -773,9 +774,9 @@ constexpr auto collect_input_deps_recursive(NodeType output_node, VisitedTuple v
                                                {
                                                    return n.template input_at<I>();
                                                }>(output_node);
-        static_assert(is_constant_value<decltype(input_id)>);
+        static_assert(is_cv_any<decltype(input_id)>);
 
-        if constexpr (is_constant_value<decltype(input_id)>)
+        if constexpr (is_cv_any<decltype(input_id)>)
         {
             using InputType = node_from_id_t<input_id.get()>;
 
@@ -792,7 +793,7 @@ constexpr auto collect_input_deps_recursive(NodeType output_node, VisitedTuple v
         else
         {
             using InputType = node_from_id_t<input_id>; // Dummy type to trigger static_assert
-            static_assert(!is_constant_value<InputType>, "constexpr collecting of inputs is only possible with const values");
+            static_assert(!is_cv_any<InputType>, "constexpr collecting of inputs is only possible with const values");
             return InputType{};
         }
     }

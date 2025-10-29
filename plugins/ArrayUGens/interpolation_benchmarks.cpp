@@ -108,7 +108,7 @@ auto with_shape(auto&& g)
     return visit_flow_transform(apply_shape_visitor<options>{}, std::forward<decltype(g)>(g));
 }
 
-auto run_graph(auto const& inputs, auto const& graph, is_constant_value auto rows, is_constant_value auto cols)
+auto run_graph(auto const& inputs, auto const& graph, is_cv_any auto rows, is_cv_any auto cols)
 {
     auto visitor = benchmark_graph_visitor<std::remove_cvref_t<decltype(inputs)>, true>{ inputs };
     return visit_flow(visitor, with_shape<rows, cols>(graph));
@@ -381,7 +381,7 @@ __attribute__((noinline)) auto naive_interpolation_throughput(const float* audio
 }
 
 // SIMD throughput test - uses fixed 4-column SIMD blocks like the working tests
-__attribute__((noinline)) auto simd_interpolation_throughput(const float* audio_data, float* audio_data_out, size_t sample_count, float interpolation_factor, is_constant_value_of<u32> auto simd_rows, is_constant_value_of<u32> auto simd_cols)
+__attribute__((noinline)) auto simd_interpolation_throughput(const float* audio_data, float* audio_data_out, size_t sample_count, float interpolation_factor, is_cv<u32> auto simd_rows, is_cv<u32> auto simd_cols)
 {
     // Convert audio data to float for compatibility
     // Create block memory wrapper
@@ -412,7 +412,7 @@ __attribute__((noinline)) auto simd_interpolation_throughput(const float* audio_
 }
 
 // Benchmark wrapper functions - all use 4-column SIMD blocks for now
-__attribute__((noinline)) auto benchmark_simd_throughput(const float* audio_data, float* audio_out_data, size_t sample_count, float factor, is_constant_value_of<u32> auto simd_cols)
+__attribute__((noinline)) auto benchmark_simd_throughput(const float* audio_data, float* audio_out_data, size_t sample_count, float factor, is_cv<u32> auto simd_cols)
 {
     return simd_interpolation_throughput(audio_data, audio_out_data, sample_count, factor, cv<1u>, simd_cols);
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <basic_types.hpp>
 #include <simd/vector.hpp>
 
 #include <cassert>
@@ -129,35 +130,29 @@ inline auto vector_filled(vector<T, smaller_size> value) -> vector<T, size>
 //                           TRANSPOSE OPERATIONS
 // ==============================================================================
 
-template <typename T, size_t rows, size_t cols>
-inline vector<T, rows * cols> transpose(const vector<T, rows * cols>& input)
+template <typename T, size_t rows, size_t cols, axis input_axis>
+inline vector<T, rows * cols> transpose_vector(const vector<T, rows * cols>& input)
 {
     vector<T, rows * cols> result;
 
-    // Row-major to column-major - optimized pattern for compiler auto-vectorization
-    if constexpr (rows == 4 && cols == 4 && std::is_same_v<T, float>)
+    if constexpr (input_axis == axis::row) // column-major
     {
-        const float* __restrict__ src = reinterpret_cast<const float*>(&input);
-        float* __restrict__ dst       = reinterpret_cast<float*>(&result);
-
-#pragma unroll
-        for (size_t r = 0; r < 4; ++r)
+        for (size_t i = 0; i < rows * cols; ++i)
         {
-#pragma unroll
-            for (size_t c = 0; c < 4; ++c)
-            {
-                dst[c * 4 + r] = src[r * 4 + c];
-            }
+            auto row          = i % rows;
+            auto col          = i / rows;
+            auto new_index    = row * cols + col;
+            result[new_index] = input[i];
         }
     }
-    else
+    else // row-major
     {
-        for (size_t r = 0; r < rows; ++r)
+        for (size_t i = 0; i < rows * cols; ++i)
         {
-            for (size_t c = 0; c < cols; ++c)
-            {
-                result[c * rows + r] = input[r * cols + c];
-            }
+            auto row          = i / cols;
+            auto col          = i % cols;
+            auto new_index    = col * rows + row;
+            result[new_index] = input[i];
         }
     }
 
@@ -257,7 +252,7 @@ using detail::cast;
 using detail::for_each;
 using detail::gather_load;
 using detail::maybe_broadcast;
-using detail::transpose;
+using detail::transpose_vector;
 using detail::vector_filled;
 
 } // namespace simd

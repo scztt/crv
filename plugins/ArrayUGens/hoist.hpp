@@ -239,7 +239,7 @@ struct as_const<no_hoist{}>
 
 constexpr auto hoist_one_impl(auto function, auto properties, auto replacement)
 {
-    if constexpr (is_constant_value<decltype(properties[replacement.spec])>)
+    if constexpr (is_cv_any<decltype(properties[replacement.spec])>)
     {
         return function(properties);
     }
@@ -262,7 +262,7 @@ constexpr auto hoist_one_range(auto function, auto properties, auto range)
             auto [size, count] = std::get<i>(ranges);
             for (int j = 0; j < count; ++j)
             {
-                static_assert(is_constant_value<decltype(size)>);
+                static_assert(is_cv_any<decltype(size)>);
                 auto new_properties = properties.set(range.start_spec, offset).as_const(range.size_spec, size);
                 function(new_properties);
                 offset += size;
@@ -317,7 +317,7 @@ struct range
     {
     }
 
-    template <is_constant_value size_t, typename count_t>
+    template <is_cv_any size_t, typename count_t>
     struct partition
     {
         size_t size;
@@ -343,7 +343,7 @@ struct range
 };
 
 template <typename start_spec_t, typename size_spec_t, typename max_size_t>
-range(start_spec_t, size_spec_t, max_size_t) -> range<start_spec_t{}, size_spec_t{}, max_size_t::const_value>;
+range(start_spec_t, size_spec_t, max_size_t) -> range<start_spec_t{}, size_spec_t{}, max_size_t::static_value>;
 
 template <typename start_spec_t, typename size_spec_t>
 range(start_spec_t, size_spec_t) -> range<start_spec_t{}, size_spec_t{}>;
