@@ -1,9 +1,11 @@
+#include <catch2/catch_test_macros.hpp>
+
 #include <compile_time_values.hpp>
 #include <hoist.hpp>
 #include <string_conversions.hpp>
+#include <util/property_definitions.hpp>
 
-#include <catch2/catch_test_macros.hpp>
-#include <iostream>
+using namespace phs;
 
 // Use the same props as in graph_processing.hpp to avoid conflicts
 // namespace props

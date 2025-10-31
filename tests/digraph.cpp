@@ -1,5 +1,5 @@
 #include <basic_types.hpp>
-#include <digraph.hpp>
+#include <graph/digraph.hpp>
 #include <util/Macros.h>
 
 THIRD_PARTY_INCLUDES_BEGIN
@@ -8,7 +8,8 @@ THIRD_PARTY_INCLUDES_END
 
 #include <type_traits>
 
-using namespace digraph;
+using namespace phs::digraph;
+using namespace phs;
 
 ////////////////////////////////////////////////////////////
 // BASIC NODE AND GRAPH CONSTRUCTION TESTS

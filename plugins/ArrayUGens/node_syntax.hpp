@@ -1,14 +1,14 @@
 #pragma once
 
-#include <digraph.hpp>
-#include <graph_processing.hpp>
+#include <graph/digraph.hpp>
+#include <graph/graph_processing.hpp>
 #include <interpolation.hpp>
 #include <util/apply.hpp>
 
 #include <iostream>
 #include <string>
 
-namespace nodes
+namespace phs::nodes
 {
 
 using namespace digraph;
@@ -197,6 +197,49 @@ constexpr auto clip(auto value, auto min_val, auto max_val)
 constexpr auto linlin(auto value, auto in_lo, auto in_hi, auto out_lo, auto out_hi)
 {
     return make_node(math::linlin, make_node(value), make_node(in_lo), make_node(in_hi), make_node(out_lo), make_node(out_hi));
+}
+
+namespace detail
+{
+
+auto partition_collect_times(auto end_time, auto node, auto... others)
+{
+    if constexpr (sizeof...(others) == 0)
+    {
+        static_assert(false && "Not enough values provided");
+    }
+    else if constexpr (sizeof...(others) == 1)
+    {
+        return std::tuple{};
+    }
+    else
+    {
+        return std::tuple_cat(std::tuple{ end_time }, collect_times(others...));
+    }
+}
+
+auto partition_collect_parts(auto end_time, auto node, auto... others)
+{
+    if constexpr (sizeof...(others) == 0)
+    {
+        static_assert(false && "Not enough values provided");
+    }
+    else if constexpr (sizeof...(others) == 1)
+    {
+        return std::tuple{};
+    }
+    else
+    {
+        return std::tuple_cat(std::tuple{ make_node(node) }, collect_times(others...));
+    }
+}
+
+}; // namespace detail
+
+constexpr auto partition(auto... times_and_nodes)
+{
+    constexpr auto times = detail::partition_collect_times(times_and_nodes...);
+    constexpr auto nodes = detail::partition_collect_parts(times_and_nodes...);
 }
 
 template <typename t, axis axis_v = axis::col>
@@ -485,4 +528,4 @@ constexpr auto pi()
     return make_node(_cv<PI>);
 }
 
-} // namespace nodes
+} // namespace phs::nodes

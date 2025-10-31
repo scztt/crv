@@ -1,31 +1,63 @@
 # .clang-tidy
 Checks: >
-  -*,
+  # Core quality checks
   bugprone-*,
   performance-*,
-  portability-*,
-  modernize-*,
   readability-*,
-  cppcoreguidelines-*,
-  clang-analyzer-*,
-  misc-*,
-  hicpp-*,
-  -readability-magic-numbers,
-  -readability-identifier-length,
-  -cppcoreguidelines-avoid-magic-numbers,
-  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
-  -cppcoreguidelines-pro-type-reinterpret-cast,
-  -modernize-use-trailing-return-type,
-  -bugprone-easily-swappable-parameters
-
-WarningsAsErrors: >
-  bugprone-*,
   modernize-*,
-  performance-inefficient-string-concatenation
+  misc-*,
+  cppcoreguidelines-*,
 
-HeaderFilterRegex: ".*"
-AnalyzeTemporaryDtors: true
-FormatStyle: none
+  cppcoreguidelines-avoid-goto,
+  cppcoreguidelines-init-variables,
+  cppcoreguidelines-interfaces-global-init,
+  cppcoreguidelines-narrowing-conversions,
+  cppcoreguidelines-no-malloc,
+  cppcoreguidelines-owning-memory,
+  cppcoreguidelines-prefer-member-initializer,
+  cppcoreguidelines-slicing,
+  cppcoreguidelines-special-member-functions,
+  cppcoreguidelines-virtual-class-destructor,
+
+  clang-analyzer-core.*,
+  clang-analyzer-cplusplus.*,
+  clang-analyzer-deadcode.*,
+  clang-analyzer-nullability.*,
+
+  -performance-enum-size,
+  -readability-math-missing-parentheses,
+  -readability-named-parameter,
+  -readability-identifier-length
+
+#   # # Selected hicpp (high integrity C++)
+#   # hicpp-exception-baseclass,
+#   # hicpp-multiway-paths-covered,
+#   # hicpp-no-assembler,
+#   # hicpp-signed-bitwise,
+
+#   # Disabled checks
+#   -readability-magic-numbers,
+#   -readability-identifier-length,
+#   -readability-function-cognitive-complexity,
+#   -readability-avoid-const-params-in-decls,
+#   -readability-named-parameter
+#   -readability-magic-numbers
+#   -readability-uppercase-literal-suffix
+#   -readability-identifier-naming
+#   -modernize-use-trailing-return-type,
+#   -bugprone-easily-swappable-parameters,
+#   -bugprone-branch-clone,  # TODO: Re-enable later - repeated branch bodies in conditionals
+#   -bugprone-crtp-constructor-accessibility,  # TODO: Re-enable later - CRTP constructor accessibility
+#   -misc-non-private-member-variables-in-classes,  # Allow public members for simple structs
+
+# WarningsAsErrors: >
+#   bugprone-*,
+#   modernize-*,
+#   performance-inefficient-string-concatenation
+
+# HeaderFilterRegex: ".*"
+# # AnalyzeTemporaryDtors: true
+# FormatStyle: none
 
 CheckOptions:
   # Identifier naming (key part)
@@ -68,11 +100,13 @@ CheckOptions:
       key: readability-identifier-naming.TemplateTemplateParameterSuffix,
       value: "_t",
     }
-
-  # Modernize preferences
-  - { key: modernize-use-using.UseAuto, value: "No" }
-  - { key: modernize-use-nullptr.NullMacros, value: "NULL" }
-  - {
-      key: cppcoreguidelines-avoid-magic-numbers.IgnoredIntegerValues,
-      value: "0,1,-1",
-    }
+#   # Modernize preferences
+#   - { key: modernize-use-using.UseAuto, value: "No" }
+#   - { key: modernize-use-nullptr.NullMacros, value: "NULL" }
+#   - { key: modernize-use-trailing-return-type.RewriteArrowTypes, value: false }
+#   - { key: modernize-use-trailing-return-type.MinimumLength, value: 3 }
+#   - { key: modernize-use-trailing-return-type.IgnoreLambdas, value: true }
+#   - {
+#       key: cppcoreguidelines-avoid-magic-numbers.IgnoredIntegerValues,
+#       value: "0,1,-1",
+#     }

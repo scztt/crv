@@ -11,7 +11,7 @@
 //                           SIMD BLOCK FUNCTIONS
 // ==============================================================================
 
-namespace simd
+namespace phs::simd
 {
 
 namespace detail
@@ -157,7 +157,7 @@ concept same_shape_blocks = ((first_t::rows == rest_t::rows) && ...) && ((first_
 template <typename func_t, same_shape_blocks... blocks_t>
 decltype(auto) for_each(func_t function, blocks_t... blocks)
 {
-    using block_t = typename std::common_type<blocks_t...>::type;
+    using block_t = std::common_type_t<blocks_t...>;
     simd::vector<typename block_t::value_type, block_t::rows * block_t::cols> values;
     for (u32 i = 0; i < block_t::rows * block_t::cols; ++i)
     {
@@ -257,4 +257,4 @@ using detail::broadcast_div;
 using detail::broadcast_mul;
 using detail::broadcast_sub;
 
-} // namespace simd
+} // namespace phs::simd

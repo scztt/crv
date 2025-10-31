@@ -6,6 +6,8 @@
 #include <iostream>
 #include <vector>
 
+using namespace phs;
+
 TEST_CASE("Memory Layout Mixin Basic Construction", "[memory][mixin]")
 {
     std::vector<float> memory(80, 0.0f); // 10x8 = 80 elements

@@ -1,4 +1,5 @@
-#include <digraph.hpp>
+#include <compile_time_values.hpp>
+#include <graph/digraph.hpp>
 #include <iterator_transformations.hpp>
 #include <meta_iterator.hpp>
 #include <util/Macros.h>
@@ -8,52 +9,55 @@ THIRD_PARTY_INCLUDES_BEGIN
 THIRD_PARTY_INCLUDES_END
 
 #include <iostream>
-#include <sstream>
-#include <type_traits>
-#include <vector>
 
-using namespace digraph;
-using namespace meta_iter;
+using namespace phs;
+using namespace phs::digraph;
+using namespace phs::meta_iter;
 
 // ==============================================================================
 //                        LAMBDA NODE DEFINITIONS
 // ==============================================================================
 // Lambda that prints its position when called
-auto print_lambda_1x1 = [](int x, int y)
+
+namespace
+{
+
+auto print_lambda_1x1(int x, int y)
 {
     std::cout << "1x1[" << x << "," << y << "] ";
     return x + y;
 };
 
-auto print_lambda_1x4 = [](int x, int y)
+auto print_lambda_1x4(int x, int y)
 {
     std::cout << "1x4[" << x << "," << y << "] ";
     return x * 4 + y;
 };
 
-auto print_lambda_4x4 = [](int x, int y)
+auto print_lambda_4x4(int x, int y)
 {
     std::cout << "4x4[" << x << "," << y << "] ";
     return x * y;
 };
 
-auto print_lambda_2x2 = [](int x, int y)
+auto print_lambda_2x2(int x, int y)
 {
     std::cout << "2x2[" << x << "," << y << "] ";
     return x * 2 + y;
 };
 
-auto print_lambda_2x3 = [](int x, int y)
+auto print_lambda_2x3(int x, int y)
 {
     std::cout << "2x3[" << x << "," << y << "] ";
     return x * 3 + y;
 };
 
-auto print_lambda_3x2 = [](int x, int y)
+auto print_lambda_3x2(int x, int y)
 {
     std::cout << "3x2[" << x << "," << y << "] ";
     return x * 2 + y * 3;
 };
+} // namespace
 
 // ==============================================================================
 //                         ITERATOR WRAPPER
@@ -101,20 +105,22 @@ struct iterator_node
     }
 
     // Required by Iterator concept - returns a simple stub
-    simd::vector<int, row_step * col_step> get() const
+    [[nodiscard]] simd::vector<int, row_step * col_step> get() const
     {
         return simd::vector<int, row_step * col_step>(static_cast<int>(logical_row * row_step + logical_col * col_step));
     }
 
-    size_t get_call_count() const
+    [[nodiscard]] size_t get_call_count() const
     {
         return call_count;
     }
-    size_t get_increment_count() const
+
+    [[nodiscard]] size_t get_increment_count() const
     {
         return increment_count;
     }
-    std::pair<size_t, size_t> get_position() const
+
+    [[nodiscard]] std::pair<size_t, size_t> get_position() const
     {
         return { logical_row * row_step, logical_col * col_step };
     }
@@ -232,8 +238,8 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
                 meta.step(row, col);
 
                 // Track increments
-                static size_t prev_inc[4] = { 0, 0, 0, 0 };
-                size_t curr_inc[4]        = { meta.template get<0>().get_increment_count(), meta.template get<1>().get_increment_count(), meta.template get<2>().get_increment_count(), meta.template get<3>().get_increment_count() };
+                std::array prev_inc{ 0, 0, 0, 0 };
+                std::array curr_inc{ meta.template get<0>().get_increment_count(), meta.template get<1>().get_increment_count(), meta.template get<2>().get_increment_count(), meta.template get<3>().get_increment_count() };
 
                 bool any_increment = false;
                 for (int i = 0; i < 4; i++)

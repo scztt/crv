@@ -3,21 +3,14 @@
 #include <numerics.hpp>
 #include <util/is_vector.hpp>
 
-// ==============================================================================
-//                           LEGACY COMPATIBILITY LAYER
-// ==============================================================================
+#include <tuple>
 
-enum class axis
+namespace phs
 {
-    row,
-    col
-};
 
-// ==============================================================================
-//                           GRAPH INPUT TOKEN
-// ==============================================================================
+namespace detail
+{
 
-// Token for representing external inputs in computation graphs
 template <u32 input_index>
 struct input_token
 {
@@ -29,10 +22,32 @@ struct is_input_token_impl : std::false_type
 {
 };
 
-template <u32 input_index>
+template <auto input_index>
 struct is_input_token_impl<input_token<input_index>> : std::true_type
 {
 };
 
+} // namespace detail
+
+enum class axis
+{
+    row,
+    col
+};
+
+using detail::input_token;
+
 template <typename T>
-concept is_input_token = is_input_token_impl<T>::value;
+concept is_input_token = detail::is_input_token_impl<T>::value;
+
+template <auto... Values>
+struct value_tuple
+{
+    static constexpr auto operator[](std::size_t index)
+    {
+        static_assert(index < sizeof...(Values), "Index out of bounds");
+        return std::get<index>(std::make_tuple(Values...));
+    }
+};
+
+} // namespace phs

@@ -1,10 +1,15 @@
 #pragma once
 
-template <class... Fs>
-struct overload : Fs...
+namespace phs
 {
-    using Fs::operator()...;
+
+template <class... functions_t>
+struct overload : functions_t...
+{
+    using functions_t::operator()...;
 };
 
-template <class... Fs>
-overload(Fs...) -> overload<Fs...>;
+template <class... functions_t>
+overload(functions_t...) -> overload<functions_t...>;
+
+} // namespace phs

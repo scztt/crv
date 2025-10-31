@@ -8,6 +8,7 @@ THIRD_PARTY_INCLUDES_BEGIN
 THIRD_PARTY_INCLUDES_END
 
 using namespace Catch::Matchers;
+using namespace phs;
 
 namespace
 {

@@ -2,6 +2,9 @@
 
 #include <basic_types.hpp>
 
+namespace phs
+{
+
 template <auto Id>
 struct counter
 {
@@ -37,3 +40,5 @@ consteval u64 unique_id()
         return Id;
     }
 }
+
+} // namespace phs

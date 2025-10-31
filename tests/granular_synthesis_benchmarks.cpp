@@ -1,7 +1,8 @@
+#include "graph/memory.hpp"
 #include <basic_types.hpp>
 #include <compile_time_values.hpp>
-#include <digraph.hpp>
-#include <graph_processing.hpp>
+#include <graph/digraph.hpp>
+#include <graph/graph_processing.hpp>
 #include <interpolation.hpp>
 #include <math.hpp>
 #include <meta_iterator.hpp>
@@ -11,21 +12,21 @@
 #include <util/transformations.hpp>
 
 THIRD_PARTY_INCLUDES_BEGIN
-#include <algorithm>
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_test_macros.hpp>
+THIRD_PARTY_INCLUDES_END
+
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <kfr/kfr.h>
 #include <memory>
-THIRD_PARTY_INCLUDES_END
 
 // ==============================================================================
 //                     GRANULAR SYNTHESIS BENCHMARK DATA & GRAPH SETUP
 // ==============================================================================
 
-namespace n = nodes;
+using namespace phs;
+namespace n = phs::nodes;
 
 // Reuse the visitor and graph infrastructure from interpolation tests
 template <auto options>

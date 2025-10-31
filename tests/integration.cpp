@@ -1,5 +1,6 @@
-#include <digraph.hpp>
-#include <graph_processing.hpp>
+#include "graph/memory.hpp"
+#include <graph/digraph.hpp>
+#include <graph/graph_processing.hpp>
 #include <meta_iterator.hpp>
 #include <util/Macros.h>
 
@@ -11,7 +12,8 @@ THIRD_PARTY_INCLUDES_END
 #include <numeric>
 
 using namespace Catch::Matchers;
-using namespace digraph;
+using namespace phs;
+using namespace phs::digraph;
 
 TEST_CASE("SIMD Graph Integration", "[integration][simd][graph]")
 {

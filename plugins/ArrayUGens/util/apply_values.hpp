@@ -1,5 +1,8 @@
 #pragma once
 
+namespace phs
+{
+
 template <auto Func>
 struct apply_wrapper
 {
@@ -21,3 +24,5 @@ struct apply_wrapper
 // Convenience function for creating apply_wrapper instances
 template <auto Func>
 constexpr auto apply_values = apply_wrapper<Func>{};
+
+} // namespace phs

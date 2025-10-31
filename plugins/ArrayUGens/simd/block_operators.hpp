@@ -1,14 +1,14 @@
 #pragma once
 
-#include "string_conversions.hpp"
 #include <concepts/is.hpp>
 #include <ostream>
 #include <simd/all.hpp>
+#include <string_conversions.hpp>
 
 // ==============================================================================
 //                           SIMD BLOCK OPERATORS
 // ==============================================================================
-namespace simd::detail
+namespace phs::simd::detail
 {
 
 // Generic operator application for simd::block and scalar
@@ -248,4 +248,4 @@ std::ostream& operator<<(std::ostream& os, const simd::block<T, rows, cols, axis
     return os << string_conversions::to_string_compact(block);
 }
 
-} // namespace simd::detail
+} // namespace phs::simd::detail

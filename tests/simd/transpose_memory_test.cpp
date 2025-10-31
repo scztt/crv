@@ -2,6 +2,8 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <simd/all.hpp>
 
+using namespace phs;
+
 TEST_CASE("SIMD transpose_block_memory function", "[simd][transpose_memory]")
 {
     SECTION("2x3 axis::col to axis::row memory rotation")

@@ -6,7 +6,7 @@
 
 #include <utility>
 
-namespace hoist
+namespace phs::hoist
 {
 
 namespace detail
@@ -395,4 +395,4 @@ constexpr auto hoisted_range(auto const& function, auto const& range, auto const
     }
 }
 
-} // namespace hoist
+} // namespace phs::hoist

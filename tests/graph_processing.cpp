@@ -1,7 +1,8 @@
 #include <basic_types.hpp>
 #include <compile_time_values.hpp>
-#include <digraph.hpp>
-#include <graph_processing.hpp>
+#include <graph/digraph.hpp>
+#include <graph/graph_processing.hpp>
+#include <graph/memory.hpp>
 #include <meta_iterator.hpp>
 #include <node_syntax.hpp>
 #include <overload.hpp>
@@ -13,8 +14,11 @@ THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
-#include <iostream>
 THIRD_PARTY_INCLUDES_END
+
+#include <iostream>
+
+using namespace phs;
 
 template <typename T>
 concept is_cursor_input_tag = std::is_same_v<std::remove_cvref_t<T>, nodes::cursor_input_tag>;

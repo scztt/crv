@@ -6,6 +6,9 @@
 #include <cstddef>
 #include <utility>
 
+namespace phs
+{
+
 // Helper to reverse parameter packs
 template <size_t... Is>
 constexpr auto reverse_sequence(std::index_sequence<Is...>)
@@ -201,3 +204,5 @@ __attribute__((always_inline, flatten)) constexpr auto iterated_make(F&& functio
     //     }.template operator()<Steps...>();
     // }
 }
+
+} // namespace phs

@@ -1,11 +1,13 @@
-#include <digraph.hpp>
+#include <compile_time_values.hpp>
+#include <graph/digraph.hpp>
 #include <util/Macros.h>
 
 THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/catch_test_macros.hpp>
 THIRD_PARTY_INCLUDES_END
 
-using namespace digraph;
+using namespace phs;
+using namespace phs::digraph;
 
 ////////////////////////////////////////////////////////////
 // BASIC NODE AND GRAPH CONSTRUCTION TESTS

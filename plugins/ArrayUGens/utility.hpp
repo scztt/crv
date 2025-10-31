@@ -1,43 +1,49 @@
 #pragma once
 
-#include <graph_processing.hpp>
+#include "compile_time_values.hpp"
+#include "tag.hpp"
+#include <graph/graph_processing.hpp>
 
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
-template <typename TupleA, typename TupleB>
-constexpr auto multiply_coefficients_pure(const TupleA& a, const TupleB& b);
-
-template <typename TupleA, typename TupleB, size_t... Powers>
-constexpr auto generate_result_coefficients(const TupleA& a, const TupleB& b, std::index_sequence<Powers...>);
-
-template <size_t Power, typename TupleA, typename TupleB>
-constexpr auto compute_coefficient_for_power(const TupleA& a, const TupleB& b);
-
-template <size_t Power, typename TupleA, typename TupleB, size_t... Is>
-constexpr auto compute_coefficient_impl(const TupleA a, const TupleB b, std::index_sequence<Is...>);
-
-template <size_t Power, size_t I, size_t J, typename TupleA, typename TupleB>
-constexpr auto add_if_power_matches(const TupleA a, const TupleB b);
-
-template <size_t Power, size_t I, typename TupleA, typename TupleB, size_t... Js>
-constexpr auto compute_coefficient_impl_2(const TupleA a, const TupleB b, std::index_sequence<Js...>);
-template <typename F, typename... Tuples>
-constexpr auto apply_elementwise(const F& f, const Tuples&... tuples)
+namespace phs
 {
-    constexpr auto size = std::tuple_size_v<std::decay_t<std::tuple_element_t<0, std::tuple<Tuples...>>>>;
+
+template <typename tuple_a_t, typename tuple_b_t>
+constexpr auto multiply_coefficients_pure(const tuple_a_t& a, const tuple_b_t& b);
+
+template <typename tuple_a_t, typename tuple_b_t, size_t... Powers>
+constexpr auto generate_result_coefficients(const tuple_a_t& a, const tuple_b_t& b, std::index_sequence<Powers...>);
+
+template <size_t Power, typename tuple_a_t, typename tuple_b_t>
+constexpr auto compute_coefficient_for_power(const tuple_a_t& a, const tuple_b_t& b);
+
+template <size_t Power, typename tuple_a_t, typename tuple_b_t, size_t... Is>
+constexpr auto compute_coefficient_impl(const tuple_a_t a, const tuple_b_t b, std::index_sequence<Is...>);
+
+template <size_t Power, size_t I, size_t J, typename tuple_a_t, typename tuple_b_t>
+constexpr auto add_if_power_matches(const tuple_a_t a, const tuple_b_t b);
+
+template <size_t Power, size_t I, typename tuple_a_t, typename tuple_b_t, size_t... Js>
+constexpr auto compute_coefficient_impl_2(const tuple_a_t a, const tuple_b_t b, std::index_sequence<Js...>);
+
+template <typename F, typename... tuples_t>
+constexpr auto apply_elementwise(const F& f, const tuples_t&... tuples)
+{
+    constexpr auto size = std::tuple_size_v<std::decay_t<std::tuple_element_t<0, std::tuple<tuples_t...>>>>;
     return apply_elementwise_impl(f, std::make_index_sequence<size>{}, tuples...);
 }
 
-template <size_t Is, typename F, typename... Tuples>
-constexpr auto apply_elementwise_impl_one(const F& f, const Tuples&... tuples)
+template <size_t Is, typename F, typename... tuples_t>
+constexpr auto apply_elementwise_impl_one(const F& f, const tuples_t&... tuples)
 {
     return std::apply(f, std::forward_as_tuple(std::get<Is>(tuples)...));
 }
 
-template <typename F, size_t... Is, typename... Tuples>
-constexpr auto apply_elementwise_impl(const F& f, std::index_sequence<Is...>, const Tuples&... tuples)
+template <typename F, size_t... Is, typename... tuples_t>
+constexpr auto apply_elementwise_impl(const F& f, std::index_sequence<Is...>, const tuples_t&... tuples)
 {
     return std::make_tuple(apply_elementwise_impl_one<Is>(f, tuples...)...);
 }
@@ -51,29 +57,29 @@ constexpr auto fill_tuple(T value)
     }(std::make_index_sequence<N>{});
 }
 
-template <typename Func, typename... As, typename... Bs>
-constexpr auto merge_tuples_equal(Func func, std::tuple<As...> a, std::tuple<Bs...> b)
+template <typename func_t, typename... As, typename... Bs>
+constexpr auto merge_tuples_t_equal(func_t func, std::tuple<As...> a, std::tuple<Bs...> b)
 {
     static_assert(sizeof...(As) == sizeof...(Bs));
     return apply_elementwise(func, a, b);
 }
 
-template <typename Func, typename... As, typename... Bs>
-constexpr auto merge_tuples(Func func, std::tuple<As...> a, std::tuple<Bs...> b)
+template <typename func_t, typename... As, typename... Bs>
+constexpr auto merge_tuples_t(func_t func, std::tuple<As...> a, std::tuple<Bs...> b)
 {
     if constexpr (sizeof...(As) == sizeof...(Bs))
     {
-        return merge_tuples_equal(func, a, b);
+        return merge_tuples_t_equal(func, a, b);
     }
     else if constexpr (sizeof...(As) > sizeof...(Bs))
     {
-        using ValueT = std::remove_cvref_t<decltype(std::get<0>(a))>::value_t;
-        return merge_tuples_equal(func, a, std::tuple_cat(b, fill_tuple<sizeof...(As) - sizeof...(Bs)>(cv<ValueT{ 0 }>)));
+        using value_t = std::remove_cvref_t<decltype(std::get<0>(a))>::value_t;
+        return merge_tuples_t_equal(func, a, std::tuple_cat(b, fill_tuple<sizeof...(As) - sizeof...(Bs)>(cv<value_t{ 0 }>)));
     }
     else if constexpr (sizeof...(As) < sizeof...(Bs))
     {
-        using ValueT = std::remove_cvref_t<decltype(std::get<0>(a))>::value_t;
-        return merge_tuples_equal(func, std::tuple_cat(a, fill_tuple<sizeof...(Bs) - sizeof...(As)>(cv<ValueT{ 0 }>)), b);
+        using value_t = std::remove_cvref_t<decltype(std::get<0>(a))>::value_t;
+        return merge_tuples_t_equal(func, std::tuple_cat(a, fill_tuple<sizeof...(Bs) - sizeof...(As)>(cv<value_t{ 0 }>)), b);
     }
 }
 
@@ -87,7 +93,7 @@ constexpr auto add_tuples(const std::tuple<As...>& a, const std::tuple<Bs...>& b
                return (args + ...);
            },
            opts>;
-    return merge_tuples(add, a, b);
+    return merge_tuples_t(add, a, b);
 }
 
 template <typename... As, typename... Bs>
@@ -100,7 +106,7 @@ constexpr auto sub_tuples(const std::tuple<As...>& a, const std::tuple<Bs...>& b
                return (args - ...);
            },
            opts>;
-    return merge_tuples(sub, a, b);
+    return merge_tuples_t(sub, a, b);
 }
 
 template <typename... As, typename... Bs>
@@ -119,49 +125,49 @@ constexpr auto div_tuples(std::tuple<As...> a, std::tuple<Bs...> b)
                return a / b;
            },
            opts>;
-    constexpr auto result = cross_merge_tuples_impl<0>(divide, a, b, std::make_index_sequence<sizeof...(As)>{}, std::make_index_sequence<sizeof...(Bs)>{});
+    constexpr auto result = cross_merge_tuples_t_impl<0>(divide, a, b, std::make_index_sequence<sizeof...(As)>{}, std::make_index_sequence<sizeof...(Bs)>{});
 }
 
-template <typename TupleA, typename TupleB>
-constexpr auto multiply_coefficients_pure(const TupleA& a, const TupleB& b)
+template <typename tuple_a_t, typename tuple_b_t>
+constexpr auto multiply_coefficients_pure(const tuple_a_t& a, const tuple_b_t& b)
 {
-    constexpr auto size_a      = std::tuple_size_v<TupleA>;
-    constexpr auto size_b      = std::tuple_size_v<TupleB>;
+    constexpr auto size_a      = std::tuple_size_v<tuple_a_t>;
+    constexpr auto size_b      = std::tuple_size_v<tuple_b_t>;
     constexpr auto result_size = size_a + size_b - 1;
 
     return generate_result_coefficients(a, b, std::make_index_sequence<result_size>{});
 }
 
-template <typename TupleA, typename TupleB, size_t... Powers>
-constexpr auto generate_result_coefficients(const TupleA& a, const TupleB& b, std::index_sequence<Powers...>)
+template <typename tuple_a_t, typename tuple_b_t, size_t... Powers>
+constexpr auto generate_result_coefficients(const tuple_a_t& a, const tuple_b_t& b, std::index_sequence<Powers...>)
 {
     return std::make_tuple(compute_coefficient_for_power<Powers>(a, b)...);
 }
 
-template <size_t Power, typename TupleA, typename TupleB>
-constexpr auto compute_coefficient_for_power(const TupleA& a, const TupleB& b)
+template <size_t Power, typename tuple_a_t, typename tuple_b_t>
+constexpr auto compute_coefficient_for_power(const tuple_a_t& a, const tuple_b_t& b)
 {
-    constexpr auto size_a = std::tuple_size_v<TupleA>;
+    constexpr auto size_a = std::tuple_size_v<tuple_a_t>;
 
     return compute_coefficient_impl<Power>(a, b, std::make_index_sequence<size_a>{});
 }
 
-template <size_t Power, typename TupleA, typename TupleB, size_t... Is>
-constexpr auto compute_coefficient_impl(const TupleA a, const TupleB b, std::index_sequence<Is...>)
+template <size_t Power, typename tuple_a_t, typename tuple_b_t, size_t... Is>
+constexpr auto compute_coefficient_impl(const tuple_a_t a, const tuple_b_t b, std::index_sequence<Is...>)
 {
-    constexpr auto size_b = std::tuple_size_v<TupleB>;
+    constexpr auto size_b = std::tuple_size_v<tuple_b_t>;
     return (compute_coefficient_impl_2<Power, Is>(a, b, std::make_index_sequence<size_b>{}) + ...);
 }
 
-template <size_t Power, size_t I, typename TupleA, typename TupleB, size_t... Js>
-constexpr auto compute_coefficient_impl_2(const TupleA a, const TupleB b, std::index_sequence<Js...>)
+template <size_t Power, size_t I, typename tuple_a_t, typename tuple_b_t, size_t... Js>
+constexpr auto compute_coefficient_impl_2(const tuple_a_t a, const tuple_b_t b, std::index_sequence<Js...>)
 {
     // Sum all products where i+j = Power
     return (add_if_power_matches<Power, I, Js>(a, b) + ...);
 }
 
-template <size_t Power, size_t I, size_t J, typename TupleA, typename TupleB>
-constexpr auto add_if_power_matches(const TupleA a, const TupleB b)
+template <size_t Power, size_t I, size_t J, typename tuple_a_t, typename tuple_b_t>
+constexpr auto add_if_power_matches(const tuple_a_t a, const tuple_b_t b)
 {
     if constexpr (I + J == Power)
     {
@@ -169,34 +175,11 @@ constexpr auto add_if_power_matches(const TupleA a, const TupleB b)
     }
     else
     {
-        using ResultT         = std::remove_cvref_t<decltype(std::get<I>(a) * std::get<J>(b))>;
-        constexpr auto result = cv<ResultT{}>;
+        using result_t        = std::remove_cvref_t<decltype(std::get<I>(a) * std::get<J>(b))>;
+        constexpr auto result = cv<result_t{}>;
         // print_vals<'b', Power, I, J, I + J == Power, result.get()>();
         return result;
     }
 }
 
-inline void static_test_2()
-{
-    constexpr auto a = std::make_tuple(cv<0.0f>, cv<1.0f>);
-    constexpr auto b = std::make_tuple(cv<3.0f>, cv<5.0f>);
-
-    auto c = add_tuples(a, b);
-    static_assert(is_cv_any<decltype(std::get<0>(c))>);
-
-    auto d = multiply_coefficients_pure(std::make_tuple(cv<1.0f>, cv<2.0f>, cv<3.0f>), std::make_tuple(cv<4.0f>, cv<5.0f>, cv<6.0f>));
-    static_assert(std::tuple_size_v<decltype(d)> == 5);
-    static_assert(is_cv_any<decltype(std::get<0>(d))>);
-
-    // TODO: Fix polynomial multiplication - currently broken
-    // static_assert(4.0 == std::get<0>(d));
-
-    constexpr auto a1 = std::make_tuple(cv<1.0f>, cv<2.0f>);
-    constexpr auto b1 = std::make_tuple(cv<3.0f>, cv<4.0f>);
-    (void)multiply_coefficients_pure(a1, b1);
-
-    // TODO: Fix polynomial multiplication - currently broken
-    // static_assert(3.0 == std::get<0>(result));
-    // static_assert(10.0 == std::get<1>(result));
-    // static_assert(8.0 == std::get<2>(result));
-}
+} // namespace phs

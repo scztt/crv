@@ -4,6 +4,12 @@
 #include <tuple>
 #include <type_traits>
 
+namespace phs
+{
+
+namespace detail
+{
+
 template <typename... Ts>
 [[deprecated("[type]")]]
 constexpr void print_type()
@@ -17,7 +23,7 @@ constexpr void print_vals()
 }
 
 template <typename T>
-consteval std::string_view get_real_type_name()
+consteval auto get_real_type_name() -> std::string_view
 {
 #ifdef __GNUC__
     std::string_view name = __PRETTY_FUNCTION__;
@@ -120,7 +126,19 @@ template <typename T>
 constexpr bool is_empty_v = std::is_empty_v<std::remove_cvref_t<T>>;
 
 template <typename T>
-constexpr bool is_empty(T)
+constexpr auto is_empty(T) -> bool
 {
     return is_empty_v<T>;
-}
+};
+
+} // namespace detail
+
+using detail::filter_items;
+using detail::get_real_type_name;
+using detail::is_empty;
+using detail::is_empty_v;
+using detail::static_assert_extra_info;
+using detail::type_code;
+using detail::type_code_v;
+
+} // namespace phs

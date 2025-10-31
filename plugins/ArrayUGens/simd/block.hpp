@@ -10,11 +10,7 @@
 #include <initializer_list>
 #include <type_traits>
 
-// ==============================================================================
-//                           AXIS ENUM
-// ==============================================================================
-
-namespace simd
+namespace phs::simd
 {
 namespace detail
 {
@@ -329,4 +325,4 @@ using detail::match_layout;
 
 using detail::is_block;
 
-} // namespace simd
+} // namespace phs::simd

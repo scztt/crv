@@ -1,12 +1,15 @@
 #pragma once
 
 #include <compile_time_values.hpp>
-#include <graph_processing.hpp>
+#include <graph/graph_processing.hpp>
 #include <simd/all.hpp>
 
 #include <cassert>
 #include <cstddef>
 #include <tuple>
+
+namespace phs
+{
 
 // Forward declarations
 template <typename T>
@@ -189,3 +192,5 @@ namespace
 using evaporated = decltype(memory_layout<float>::make(cv<10u>, cv<8u>, cv<8u>, cv<6u>, cv<1u>, cv<1u>, cv<8u>, cv<10u>, cv<axis::row>));
 static_assert(sizeof(evaporated) == 1);
 } // namespace
+
+} // namespace phs

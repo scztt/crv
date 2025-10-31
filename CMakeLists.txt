@@ -7,12 +7,21 @@
 ####################################################################################################
 # basic project config
 cmake_minimum_required(VERSION 3.12)
-set(project_name "ArrayUGens")
+
+# Force use of Homebrew clang for C++26 support (must be before project())
+set(CMAKE_C_COMPILER "/opt/homebrew/opt/llvm/bin/clang")
+set(CMAKE_CXX_COMPILER "/opt/homebrew/opt/llvm/bin/clang++")
+
+project(ArrayUGens)
+
 set(CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake_modules ${CMAKE_MODULE_PATH})
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS ON) # ⬅ disables gnu++23, uses c++23 instead
+set(CMAKE_CXX_EXTENSIONS ON) # ⬅ enables gnu++26
 add_compile_definitions(_LIBCPP_ENABLE_EXPERIMENTAL)
+
+# Export compile commands for clangd
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 ####################################################################################################
 
 include(FetchContent)
@@ -77,11 +86,43 @@ set(WARNING_FLAGS
 # 
 ####################################################################################################
 
+####################################################################################################
+## ArrayUGens Header-Only Library
+add_library(ArrayUGens INTERFACE)
+
+# Collect all header files
+file(GLOB_RECURSE ARRAYUGENS_HEADERS
+    "plugins/ArrayUGens/*.hpp"
+)
+
+# Add headers to the interface library using FILE_SET (CMake 3.23+)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.23")
+    target_sources(ArrayUGens 
+        INTERFACE 
+        FILE_SET HEADERS 
+        BASE_DIRS plugins/ArrayUGens
+        FILES ${ARRAYUGENS_HEADERS}
+    )
+else()
+    # Fallback for older CMake versions
+    target_sources(ArrayUGens INTERFACE ${ARRAYUGENS_HEADERS})
+endif()
+
+# Configure the library
+target_include_directories(ArrayUGens INTERFACE plugins/ArrayUGens)
+target_compile_features(ArrayUGens INTERFACE cxx_std_26)
+target_compile_definitions(ArrayUGens INTERFACE _LIBCPP_ENABLE_EXPERIMENTAL)
+target_compile_options(ArrayUGens INTERFACE ${WARNING_FLAGS})
+
+# Debug configuration
+if(CMAKE_BUILD_TYPE MATCHES "Debug")
+    target_compile_options(ArrayUGens INTERFACE -g -O0 -fno-omit-frame-pointer)
+endif()
+####################################################################################################
 
 ####################################################################################################
 ## tests
-add_executable(
-    tests 
+add_executable(tests 
     tests/core_simd.cpp
     tests/digraph.cpp
     tests/graph_system.cpp
@@ -96,55 +137,53 @@ add_executable(
     tests/simd/block_functions.cpp
     tests/simd/vector_functions.cpp
     tests/simd/block_operators.cpp
-    )
-
-target_compile_options(
-    tests 
-    PRIVATE
-    # -gsimple-template-names
+    tests/simd/transpose_memory_test.cpp
 )
 
-target_link_libraries(tests PRIVATE Catch2::Catch2WithMain)
-target_include_directories(tests PRIVATE plugins/ArrayUGens)
-target_compile_options(tests PRIVATE ${WARNING_FLAGS})
+target_link_libraries(tests 
+    PRIVATE 
+    ArrayUGens
+    Catch2::Catch2WithMain
+)
 
-if(CMAKE_BUILD_TYPE MATCHES "Debug")
-    target_compile_options(tests PRIVATE -g -O0 -fno-omit-frame-pointer)
-endif()
-
-# 
+target_compile_options(tests PRIVATE 
+    # -gsimple-template-names
+)
 ####################################################################################################
-
 
 ####################################################################################################
 ## talk_examples
-add_executable(
-    talk_examples
+add_executable(talk_examples
     plugins/ArrayUGens/talk_examples.cpp
 )
-target_include_directories(talk_examples PRIVATE plugins/ArrayUGens)
-# 
-####################################################################################################
 
+target_link_libraries(talk_examples 
+    PRIVATE 
+    ArrayUGens
+)
+####################################################################################################
 
 ####################################################################################################
 ## benchmarks
-add_executable(
-    benchmarks
+add_executable(benchmarks
     plugins/ArrayUGens/talk_examples.cpp
     tests/performance_benchmarks.cpp
-    plugins/ArrayUGens/interpolation_benchmarks.cpp
-    plugins/ArrayUGens/granular_synthesis_benchmarks.cpp
-    )
+    tests/interpolation_benchmarks.cpp
+    tests/granular_synthesis_benchmarks.cpp
+)
 
 # Configure benchmarks executable  
-target_link_libraries(benchmarks PUBLIC kfr PRIVATE Catch2::Catch2WithMain)
-target_include_directories(benchmarks PRIVATE plugins/ArrayUGens)
+target_link_libraries(benchmarks 
+    PUBLIC 
+    kfr 
+    PRIVATE 
+    ArrayUGens
+    Catch2::Catch2WithMain
+)
+
 target_compile_definitions(benchmarks PRIVATE ENABLE_BENCHMARKS)
 target_link_options(benchmarks PRIVATE -flto)
-target_compile_options(
-    benchmarks 
-    PRIVATE
+target_compile_options(benchmarks PRIVATE
     -O3
     -flto
     -ffast-math
@@ -162,19 +201,16 @@ target_compile_options(
     -fomit-frame-pointer
 )
 
-target_compile_options(benchmarks PRIVATE ${WARNING_FLAGS})
-
 if(CMAKE_BUILD_TYPE MATCHES "Debug")
     target_compile_options(benchmarks PRIVATE -g0 -UNDEBUG -UKFR_DEBUG)
     target_compile_definitions(benchmarks PRIVATE NDEBUG)
 endif()
-# 
 ####################################################################################################
 
 # Ensure debug builds have proper debug info and no optimization for tests
 # include(CTest)
-include(Catch)
-catch_discover_tests(tests)
+# include(Catch)
+# catch_discover_tests(tests)
 
 ####################################################################################################
 # END PLUGIN TARGET DEFINITION

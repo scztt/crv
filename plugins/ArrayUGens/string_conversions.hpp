@@ -11,16 +11,18 @@
 namespace string_conversions
 {
 
-template <typename... Types>
-std::ostream& operator<<(std::ostream& os, const std::tuple<Types...>& tuple);
+using namespace phs;
+
+template <typename... types_t>
+auto operator<<(std::ostream& os, const std::tuple<types_t...>& tuple) -> std::ostream&;
 
 // Forward declarations for different simd::block specializations
-template <typename T, size_t rows, size_t cols, axis axis_v>
-std::string to_string(const simd::block<T, rows, cols, axis_v>& block);
+template <typename T, size_t rows, size_t cols, phs::axis axis_v>
+auto to_string(const phs::simd::block<T, rows, cols, axis_v>& block) -> std::string;
 
 // Helper function to format individual values
 template <typename T>
-std::string format_value(const T& value)
+auto format_value(const T& value) -> std::string
 {
     std::ostringstream oss;
     if constexpr (std::is_floating_point_v<T>)
@@ -35,14 +37,14 @@ std::string format_value(const T& value)
 }
 
 // Main implementation for simd::block to_string
-template <typename T, size_t rows, size_t cols, axis axis_v>
-std::string to_string(const simd::block<T, rows, cols, axis_v>& block)
+template <typename T, size_t rows, size_t cols, phs::axis axis_v>
+auto to_string(const phs::simd::block<T, rows, cols, axis_v>& block) -> std::string
 {
     std::ostringstream oss;
 
     // Add type information
     oss << "simd::block<" << typeid(T).name() << ", " << rows << ", " << cols;
-    if constexpr (axis_v == axis::row)
+    if constexpr (axis_v == phs::axis::row)
     {
         oss << ", axis::row";
     }
@@ -108,7 +110,7 @@ std::string to_string(const simd::block<T, rows, cols, axis_v>& block)
 
 // Compact version without type information for cleaner output
 template <typename T, size_t rows, size_t cols, axis axis_v>
-std::string to_string_compact(const simd::block<T, rows, cols, axis_v>& block)
+auto to_string_compact(const phs::simd::block<T, rows, cols, axis_v>& block) -> std::string
 {
     std::ostringstream oss;
 
@@ -166,8 +168,8 @@ std::string to_string_compact(const simd::block<T, rows, cols, axis_v>& block)
 }
 
 // Generic tuple string conversion
-template <typename... Types>
-std::string to_string(const std::tuple<Types...>& tuple)
+template <typename... types_t>
+auto to_string(const std::tuple<types_t...>& tuple) -> std::string
 {
     std::ostringstream oss;
     oss << "(";
@@ -185,8 +187,8 @@ std::string to_string(const std::tuple<Types...>& tuple)
 }
 
 // Compact tuple version
-template <typename... Types>
-std::string to_string_compact(const std::tuple<Types...>& tuple)
+template <typename... types_t>
+auto to_string_compact(const std::tuple<types_t...>& tuple) -> std::string
 {
     return to_string(tuple); // Same as verbose for tuples
 }
@@ -201,8 +203,8 @@ std::string to_string_compact(const std::tuple<Types...>& tuple)
 // }
 
 // Stream operator for tuples
-template <typename... Types>
-std::ostream& operator<<(std::ostream& os, const std::tuple<Types...>& tuple)
+template <typename... types_t>
+auto operator<<(std::ostream& os, const std::tuple<types_t...>& tuple) -> std::ostream&
 {
     return os << string_conversions::to_string(tuple);
 }

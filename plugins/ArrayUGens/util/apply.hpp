@@ -2,9 +2,11 @@
 
 #include <basic_types.hpp>
 #include <compile_time_values.hpp>
+#include <simd/block.hpp>
+#include <simd/vector.hpp>
 #include <util/apply_values.hpp>
 
-namespace apply
+namespace phs::apply
 {
 
 namespace detail
@@ -13,7 +15,7 @@ namespace detail
 template <typename t>
 constexpr auto vector_cast = [](auto vec)
 {
-    constexpr auto size = vector_size_v<std::remove_cvref_t<decltype(vec)>>;
+    constexpr auto size = simd::vector_size_v<std::remove_cvref_t<decltype(vec)>>;
 
     using target_t = simd::vector<t, size>;
     return [&]<size_t... Is>(std::index_sequence<Is...>)
@@ -41,7 +43,7 @@ constexpr bool all_float = (std::is_floating_point_v<std::remove_cvref_t<ts>> &&
 
 constexpr auto vector_equals = [](auto const& a, auto const& b)
 {
-    constexpr auto size = vector_size_v<std::remove_cvref_t<decltype(a)>>;
+    constexpr auto size = simd::vector_size_v<std::remove_cvref_t<decltype(a)>>;
 
     bool result = true;
     for (size_t i = 0; i < size; ++i)
@@ -105,4 +107,4 @@ constexpr auto vector_cast = apply_values<detail::vector_cast<t>>;
 template <typename func_t, simd::is_block type>
 constexpr auto block_apply = detail::block_apply<func_t, type>;
 
-}; // namespace apply
+}; // namespace phs::apply

@@ -1,6 +1,6 @@
-#include "simd/block.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <simd/block.hpp>
 
 #include <util/iterate.hpp>
 
@@ -8,6 +8,7 @@
 #include <cmath>
 
 using namespace Catch::Matchers;
+using namespace phs;
 
 TEST_CASE("Iteration Utilities - Basic block Operations")
 {

@@ -2,11 +2,11 @@
 
 #include <cstddef>
 
-namespace meta_iter
+namespace phs::meta_iter
 {
 
 // Configurable factor requirement - total area must be divisible by this
-constexpr size_t AREA_FACTOR = 2; // Set to 1 to allow all areas, or 2 to require even areas
+constexpr size_t area_factor = 2; // Set to 1 to allow all areas, or 2 to require even areas
 
 // Basic transformation building blocks
 enum class direction
@@ -19,24 +19,35 @@ struct dim
 {
     size_t rows;
     size_t cols;
-    constexpr bool operator==(const dim& other) const { return rows == other.rows && cols == other.cols; }
+    constexpr bool operator==(const dim& other) const
+    {
+        return rows == other.rows && cols == other.cols;
+    }
 };
 
 struct iterator
 {
-    constexpr iterator(size_t row, size_t col) : dimensions{ row, col } {}
+    constexpr iterator(size_t row, size_t col) : dimensions{ row, col }
+    {
+    }
     const dim dimensions;
 
-    constexpr bool operator==(const iterator& other) const { return dimensions == other.dimensions; }
-    constexpr dim dim() const { return dimensions; }
+    constexpr bool operator==(const iterator& other) const
+    {
+        return dimensions == other.dimensions;
+    }
+    constexpr dim dim() const
+    {
+        return dimensions;
+    }
 };
 
-template <typename Inner>
+template <typename inner_t>
 struct grow
 {
     size_t factor;
     direction dir;
-    Inner inner;
+    inner_t inner;
 
     constexpr dim dim() const
     {
@@ -49,15 +60,18 @@ struct grow
             return { inner.dim().rows, inner.dim().cols * factor };
         }
     }
-    constexpr bool operator==(const grow<Inner>& other) const { return factor == other.factor && dir == other.dir && inner == other.inner; }
+    constexpr bool operator==(const grow<inner_t>& other) const
+    {
+        return factor == other.factor && dir == other.dir && inner == other.inner;
+    }
 };
 
-template <typename Inner>
+template <typename inner_t>
 struct shrink
 {
     size_t factor;
     direction dir;
-    Inner inner;
+    inner_t inner;
 
     constexpr dim dim() const
     {
@@ -71,15 +85,18 @@ struct shrink
         }
     }
 
-    constexpr bool operator==(const shrink<Inner>& other) const { return factor == other.factor && dir == other.dir && inner == other.inner; }
+    constexpr bool operator==(const shrink<inner_t>& other) const
+    {
+        return factor == other.factor && dir == other.dir && inner == other.inner;
+    }
 };
 
-template <typename Inner>
+template <typename inner_t>
 struct parallel
 {
     size_t count;
     direction dir;
-    Inner inner;
+    inner_t inner;
 
     constexpr dim dim() const
     {
@@ -92,13 +109,19 @@ struct parallel
             return { inner.dim().rows, inner.dim().cols * count };
         }
     }
-    constexpr bool operator==(const parallel<Inner>& other) const { return count == other.count && dir == other.dir && inner == other.inner; }
+    constexpr bool operator==(const parallel<inner_t>& other) const
+    {
+        return count == other.count && dir == other.dir && inner == other.inner;
+    }
 };
 
 // Degenerate marker
 struct degenerate
 {
-    constexpr bool operator==(const degenerate&) const { return true; }
+    constexpr bool operator==(const degenerate&) const
+    {
+        return true;
+    }
 };
 
 // Axis specification for nested transformations
@@ -226,4 +249,4 @@ static_assert(find_transform<{ 1, 4 }, { 4, 1 }, direction::row>() == degenerate
 
 } // namespace tests
 
-} // namespace meta_iter
+} // namespace phs::meta_iter

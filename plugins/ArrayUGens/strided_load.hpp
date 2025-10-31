@@ -1,5 +1,6 @@
 #pragma once
 
+#include "simd/vector.hpp"
 #include <basic_types.hpp>
 
 // Platform-specific SIMD intrinsics
@@ -18,7 +19,10 @@
 // - Fallback: Manual element loads for older hardware
 // ==============================================================================
 
-template <size_t Count>
+namespace phs
+{
+
+template <std::size_t Count>
 simd::vector<float, Count> strided_load_2(const float* ptr)
 {
 #ifdef __ARM_NEON
@@ -127,3 +131,5 @@ simd::vector<float, Count> strided_load_4(const float* ptr)
     }
     return result;
 }
+
+} // namespace phs

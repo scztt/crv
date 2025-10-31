@@ -6,6 +6,8 @@ THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/catch_test_macros.hpp>
 THIRD_PARTY_INCLUDES_END
 
+using namespace phs;
+
 // ==============================================================================
 //                           BINARY OPERATOR TESTS
 // ==============================================================================

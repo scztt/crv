@@ -1,7 +1,9 @@
 
-#include <graph_processing.hpp>
+#include "graph/memory.hpp"
+#include <graph/graph_processing.hpp>
 #include <simd/all.hpp>
 #include <util/Macros.h>
+#include <util/property_definitions.hpp>
 
 THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/catch_test_macros.hpp>
@@ -9,6 +11,7 @@ THIRD_PARTY_INCLUDES_BEGIN
 THIRD_PARTY_INCLUDES_END
 
 using namespace Catch::Matchers;
+using namespace phs;
 
 namespace
 {

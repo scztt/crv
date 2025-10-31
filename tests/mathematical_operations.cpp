@@ -1,7 +1,9 @@
 #include <basic_types.hpp>
-#include <graph_processing.hpp>
+#include <graph/graph_processing.hpp>
+#include <polynomial.hpp>
 #include <simd/all.hpp>
 #include <util/Macros.h>
+#include <utility.hpp>
 
 THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/catch_test_macros.hpp>
@@ -9,6 +11,8 @@ THIRD_PARTY_INCLUDES_END
 
 #include <array>
 #include <type_traits>
+
+using namespace phs;
 
 // Test mathematical operations with simple polynomial implementation
 TEST_CASE("Polynomial Addition Tests", "[polynomials][addition]")

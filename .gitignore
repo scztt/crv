@@ -1,8 +1,10 @@
 .vscode
-compile_commands
+
 cmake-build-*
+compile_commands/
 build/
+
 .DS_Store
-.groupedtimelineinclude
+
 _deps/
 CMakeFiles/

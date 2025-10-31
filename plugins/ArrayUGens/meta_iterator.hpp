@@ -1,7 +1,7 @@
 #pragma once
 
-#include "simd/block.hpp"
 #include <basic_types.hpp> // For simd::block
+#include <simd/block.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -16,7 +16,7 @@
 // meta-iterator that efficiently traverses an MxN space with minimal overhead
 // ==============================================================================
 
-namespace meta_iter
+namespace phs::meta_iter
 {
 
 // ==============================================================================
@@ -79,7 +79,7 @@ struct step_counter
     size_t col_count = 0;
 
     // Check if this pattern should increment at current global position
-    constexpr bool should_increment(size_t global_row, size_t global_col) const
+    [[nodiscard]] constexpr bool should_increment(size_t global_row, size_t global_col) const
     {
         return (global_row % RowStep == 0) && (global_col % ColStep == 0);
     }
@@ -477,11 +477,11 @@ public:
     }
 
     // Access current position (for debugging)
-    size_t row() const
+    [[nodiscard]] size_t row() const
     {
         return current_row_;
     }
-    size_t col() const
+    [[nodiscard]] size_t col() const
     {
         return current_col_;
     }
@@ -544,7 +544,7 @@ auto make_operation_iterator(Lambda&& lambda)
     return operation_iterator<Rows, Cols, clean_lambda>(std::forward<Lambda>(lambda));
 }
 
-} // namespace meta_iter
+} // namespace phs::meta_iter
 
 // ==============================================================================
 //                              USAGE EXAMPLE

@@ -1,4 +1,5 @@
-#include <graph_processing.hpp>
+#include "graph/memory.hpp"
+#include <graph/graph_processing.hpp>
 #include <simd/all.hpp>
 
 #include <meta_iterator.hpp>
@@ -13,7 +14,7 @@ THIRD_PARTY_INCLUDES_END
 #include <cstdint>
 #include <numeric>
 
-using namespace meta_iter;
+using namespace phs;
 
 // Assembly marker for code generation analysis
 #define ASM_MARKER(name) asm volatile("# " name " start" ::: "memory")
@@ -192,7 +193,7 @@ TEST_CASE("Meta-Iterator Performance", "[performance][meta_iterator]")
         {
             // Simulate uniform 1x1 access pattern
             auto iter = value_iterator<1, 1>(0);
-            auto meta = make_meta_iterator<1, 1>(std::move(iter));
+            auto meta = meta_iter::make_meta_iterator<1, 1>(std::move(iter));
 
             float sum = 0.0f;
             for (size_t row = 0; row < 32; ++row)
@@ -210,7 +211,7 @@ TEST_CASE("Meta-Iterator Performance", "[performance][meta_iterator]")
         {
             // Simulate uniform 1x4 access pattern
             auto iter = value_iterator<1, 4>(0);
-            auto meta = make_meta_iterator<1, 4>(std::move(iter));
+            auto meta = meta_iter::make_meta_iterator<1, 4>(std::move(iter));
 
             float sum = 0.0f;
             for (size_t row = 0; row < 32; row += 1)
@@ -229,7 +230,7 @@ TEST_CASE("Meta-Iterator Performance", "[performance][meta_iterator]")
         {
             // Simulate uniform 4x4 access pattern
             auto iter = value_iterator<4, 4>(0);
-            auto meta = make_meta_iterator<4, 4>(std::move(iter));
+            auto meta = meta_iter::make_meta_iterator<4, 4>(std::move(iter));
 
             float sum = 0.0f;
             for (size_t row = 0; row < 32; row += 4)

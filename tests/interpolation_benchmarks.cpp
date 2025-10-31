@@ -1,7 +1,8 @@
+#include "graph/memory.hpp"
 #include <basic_types.hpp>
 #include <compile_time_values.hpp>
-#include <digraph.hpp>
-#include <graph_processing.hpp>
+#include <graph/digraph.hpp>
+#include <graph/graph_processing.hpp>
 #include <interpolation.hpp>
 #include <meta_iterator.hpp>
 #include <node_syntax.hpp>
@@ -20,9 +21,8 @@ THIRD_PARTY_INCLUDES_BEGIN
 #include <kfr/kfr.h>
 THIRD_PARTY_INCLUDES_END
 
-#include <iostream>
-#include <memory>
-
+namespace phs
+{
 // ==============================================================================
 //                     INTERPOLATION BENCHMARK DATA & GRAPH SETUP
 // ==============================================================================
@@ -125,7 +125,7 @@ constexpr auto audio_in_1 = tag_spec{ type_code_v<block_memory<float>>, options{
 constexpr auto audio_in_2 = tag_spec{ type_code_v<block_memory<float>>, options{ tag_v<struct audio_in_2_tag> } };
 constexpr auto multiplier = tag_spec{ type_code_v<float>, options{ tag_v<struct multiplier_tag> } };
 constexpr auto scale      = tag_spec{ type_code_v<has_scale>, options{ tag_v<struct scale_tag> } };
-constexpr auto cursor     = tag_spec{ type_code_v<::cursor>, options{ tag_v<struct cursor_tag> } };
+constexpr auto cursor     = tag_spec{ type_code_v<phs::cursor>, options{ tag_v<struct cursor_tag> } };
 }; // namespace inputs
 
 // Actual interpolation graph - replicating the working version
@@ -154,6 +154,11 @@ __attribute__((noinline)) auto create_interpolation_graph()
 
     return make_graph(result);
 }
+
+// cursor: 1, 2, 3, 4, 5, 6
+// cursor_delta: 1, 1, 1, 1, 1, 1
+// (cursor + 10) / 10:  1.1, 1.2, 1.3, 1.4
+// ^ delta: 0.1, 0.1, 0.1, 0.1
 
 // ==============================================================================
 //                      ITERATED_CALL EFFICIENCY TESTS
@@ -421,6 +426,8 @@ __attribute__((noinline)) auto benchmark_simd_throughput(const float* audio_data
 //                           CATCH2 BENCHMARK SUITE
 // ==============================================================================
 
+using namespace phs;
+
 TEST_CASE("Interpolation Throughput Benchmarks", "[benchmark][interpolation][throughput]")
 {
     // Allocate test audio data once
@@ -571,3 +578,5 @@ TEST_CASE("Interpolation Correctness", "[test][interpolation]")
     CHECK(compare(test_data_out_naive.get(), test_data_out_simd_4.get()) < 1e-5);
     CHECK(compare(test_data_out_naive.get(), test_data_out_simd_16.get()) < 1e-5);
 }
+
+} // namespace phs

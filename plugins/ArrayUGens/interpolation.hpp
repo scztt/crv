@@ -1,14 +1,15 @@
 #pragma once
 
+#include "util/property_definitions.hpp"
 #include <basic_types.hpp>
 #include <compile_time_values.hpp>
-#include <graph_processing.hpp>
+#include <graph/graph_processing.hpp>
 #include <math.hpp>
 #include <simd/all.hpp>
 #include <util/apply.hpp>
 #include <util/iterate.hpp>
 
-namespace interpolation
+namespace phs::interpolation
 {
 
 // Interpolation methods
@@ -149,7 +150,7 @@ constexpr auto bicubic = [](const auto& memory, auto row_positions, auto col_pos
     auto pos_3 = pos_1 + cv<2>;
 
     auto fractions_simd = row_positions - apply::vector_cast<double>(pos_0);
-    static_assert(vector_size_v<decltype(fractions_simd)> == 1);
+    static_assert(simd::vector_size_v<decltype(fractions_simd)> == 1);
     auto fractions = apply::at(fractions_simd, 0);
 
     auto v0 = iterated<rows>(
@@ -431,4 +432,4 @@ __attribute__((always_inline)) constexpr auto bilinear_fold(const auto& values_4
     return interpolated;
 }
 
-} // namespace interpolation
+} // namespace phs::interpolation

@@ -15,7 +15,7 @@
 #include <immintrin.h>
 #endif
 
-namespace simd
+namespace phs::simd
 {
 
 namespace detail
@@ -255,4 +255,4 @@ using detail::maybe_broadcast;
 using detail::transpose_vector;
 using detail::vector_filled;
 
-} // namespace simd
+} // namespace phs::simd

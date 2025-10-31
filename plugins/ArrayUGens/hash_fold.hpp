@@ -2,9 +2,9 @@
 
 #include <basic_types.hpp>
 
-// -----------------------
-// tiny consteval hash
-// -----------------------
+namespace phs
+{
+
 constexpr u64 mix64(u64 x)
 {
     x += 0x9e3779b97f4a7c15ull;
@@ -22,3 +22,5 @@ constexpr u64 hash_fold(u64 seed, u64 x0, Xs... xs)
 {
     return hash_fold(mix64(seed ^ x0), xs...);
 }
+
+} // namespace phs

@@ -1,13 +1,13 @@
 #pragma once
 
 #include <compile_time_values.hpp>
-#include <digraph.hpp>
+#include <graph/digraph.hpp>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <vector>
 
-namespace digraph
+namespace phs::digraph
 {
 
 // Helper to get a human-readable name for a node value
@@ -187,4 +187,4 @@ void print_graph_traversal(const Graph& graph)
     std::cout << "  Final result: " << result << "\n";
 }
 
-} // namespace digraph
+} // namespace phs::digraph

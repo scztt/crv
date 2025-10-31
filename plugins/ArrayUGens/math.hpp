@@ -2,11 +2,13 @@
 
 #include <compile_time_values.hpp>
 #include <numerics.hpp>
+#include <simd/block.hpp>
+#include <simd/vector.hpp>
 
 #include <algorithm>
 #include <cmath>
 
-namespace math
+namespace phs::math
 {
 
 namespace detail
@@ -50,7 +52,7 @@ auto floor(auto v)
                             return [&]<size_t... Is>(std::index_sequence<Is...>)
                             {
                                 return vector_t{ static_cast<result_t>(std::floor(v[Is]))... };
-                            }(std::make_index_sequence<vector_size_v<decltype(v)>>{});
+                            }(std::make_index_sequence<simd::vector_size_v<decltype(v)>>{});
                         }>(v);
 };
 
@@ -116,4 +118,4 @@ auto linlin(auto in, auto in_min, auto in_max, auto out_min, auto out_max)
                         }>(in, in_min, in_max, out_min, out_max);
 };
 
-} // namespace math
+} // namespace phs::math
