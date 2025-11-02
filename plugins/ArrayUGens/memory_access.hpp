@@ -76,7 +76,7 @@ struct memory_layout_mixin
             {
                 for (size_t c = 0; c < cols; ++c)
                 {
-                    result.set(r, c, *(ptr + offsets[r, c]));
+                    result.set(r, c, *(ptr + unwrap_value(offsets)[r, c]));
                 }
             }
 
@@ -143,7 +143,7 @@ struct memory_layout_mixin
             auto block_x = x / block_cols;
             auto block_y = y / block_rows;
 
-            // Position within the block
+            // Position  within the block
             auto in_block_x = x % block_cols;
             auto in_block_y = y % block_rows;
 

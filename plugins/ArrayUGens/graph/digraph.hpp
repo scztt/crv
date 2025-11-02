@@ -227,7 +227,7 @@ struct graph
     static constexpr size_t node_count = sizeof...(node_descriptions_t);
 
     // Store the node descriptions which contain both the node values and the index arrays
-    const std::tuple<node_descriptions_t...> node_descriptions;
+    std::tuple<node_descriptions_t...> node_descriptions;
 
     explicit constexpr graph(std::tuple<node_descriptions_t...> descs) : node_descriptions{ std::move(descs) }
     {
@@ -583,7 +583,7 @@ struct c_node
     static constexpr auto input_count = sizeof...(input_ids_t);
 
     template <size_t I>
-    constexpr auto input_at() const -> uid
+    [[nodiscard]] constexpr auto input_at() const -> uid
     {
         static_assert(I < input_count);
         return unwrap_value(std::get<I>(input_ids));
@@ -686,10 +686,8 @@ constexpr auto make_node(auto value, auto... inputs)
 
         if constexpr (is_cv_any<decltype(node.id)> || VALID_AS_TEMPLATE_ARGUMENT(node.id))
         {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-variable"
             constexpr auto writer_instance = writer<unwrap_value(node.id), instance_t>{};
-#pragma clang diagnostic pop
+            (void)writer_instance;
             return node;
         }
         else
@@ -700,20 +698,49 @@ constexpr auto make_node(auto value, auto... inputs)
     }
 }
 
-template <template <auto...> typename node_value_t, auto... other_values>
+template <template <auto...> typename node_value_t>
 struct node_with_options
 {
-    static constexpr auto is_cursor_dependent_node = true;
+    static constexpr auto is_node_with_options = true;
+
+    template <typename... args_t>
+    struct with_args_impl
+    {
+        static constexpr auto is_node_with_options = true;
+
+        with_args_impl(args_t... args) : args{ std::move(args)... }
+        {
+        }
+
+        std::tuple<args_t...> args;
+
+        template <auto options>
+        constexpr auto make()
+        {
+            return std::apply(
+                [&](auto&&... unpacked_args)
+                {
+                    return node_value_t<options>{ std::forward<decltype(unpacked_args)>(unpacked_args)... };
+                },
+                args);
+        }
+    };
+
+    template <typename... args_t>
+    static auto with_args(args_t&&... args)
+    {
+        return with_args_impl<args_t...>{ std::forward<args_t>(args)... };
+    }
 
     template <auto options>
     constexpr auto make()
     {
-        return node_value_t<options, other_values...>{};
+        return node_value_t<options>{};
     }
 };
 
 template <typename T>
-concept is_node_with_options = requires { T::is_cursor_dependent_node; };
+concept is_node_with_options = requires { T::is_node_with_options; };
 
 // Node with mixin hash - for creating parallel graphs
 template <auto Value, uid MixinHash, uid... Inputs>
@@ -746,14 +773,14 @@ constexpr auto cv_node = cv<node<Value, Inputs...>{}>;
 namespace detail
 {
 // Helper to generate reader count versions of input nodes
-template <typename OutputNode, std::size_t... Is, auto Value, uid... Inputs>
-constexpr auto generate_input_reader_versions(std::index_sequence<Is...>, Node<Value, Inputs...> original_node, OutputNode root_for_analysis)
+template <typename output_node_t, std::size_t... Is, auto Value, uid... Inputs>
+constexpr auto generate_input_reader_versions(std::index_sequence<Is...>, Node<Value, Inputs...> original_node, output_node_t root_for_analysis)
 {
     auto make_input_reader_version = [original_node, root_for_analysis]<std::size_t I>()
     {
         constexpr auto input_id = original_node.template input_id<I>;
-        using InputType         = node_from_id_t<input_id>;
-        return generate_reader_count_graph(InputType{}, root_for_analysis);
+        using input_t           = node_from_id_t<input_id>;
+        return generate_reader_count_graph(input_t{}, root_for_analysis);
     };
 
     return std::make_tuple(make_input_reader_version.template operator()<Is>()...);
@@ -1012,7 +1039,7 @@ auto visit_graph(visit_func_t visitor, graphs_t... graphs)
 
 // Helper to process nodes recursively
 template <typename visit_func_t, typename graph_t, size_t I, typename current_results_t>
-constexpr auto visit_flow_inputs_impl(visit_func_t visitor, graph_t graph, current_results_t current_results = std::tuple<>{})
+constexpr auto visit_flow_inputs_impl(visit_func_t visitor, graph_t&& graph, current_results_t current_results = std::tuple<>{})
 {
     if constexpr (I >= graph.node_count)
     {
@@ -1022,20 +1049,19 @@ constexpr auto visit_flow_inputs_impl(visit_func_t visitor, graph_t graph, curre
     {
 
         // Get the node description from graph
-        const auto desc = std::get<I>(graph.node_descriptions);
+        auto& desc = std::get<I>(graph.node_descriptions);
 
         auto result = [&]<size_t... InIs>(std::index_sequence<InIs...>)
         {
-            constexpr auto f = [](auto visitor, auto node_value, auto... input_values)
+            constexpr auto f = [](auto visitor, auto&& node_value, auto&&... input_values)
             {
-                return visitor(node_value, input_values...);
+                return visitor(std::forward<decltype(node_value)>(node_value), std::forward<decltype(input_values)>(input_values)...);
             };
-            // return apply_values<f>(visitor, desc.value, std::get<desc.input_indices.template index_at<InIs>()>(current_results)...);
             return f(visitor, desc.value, std::get<desc.input_indices.template index_at<InIs>()>(current_results)...);
         }(std::make_index_sequence<decltype(desc.input_indices)::index_count>{});
 
-        auto new_results = std::tuple_cat(current_results, std::make_tuple(result));
-        return visit_flow_inputs_impl<visit_func_t, graph_t, I + 1>(visitor, graph, new_results);
+        auto new_results = std::tuple_cat(std::move(current_results), std::make_tuple(result));
+        return visit_flow_inputs_impl<visit_func_t, graph_t, I + 1>(visitor, std::forward<decltype(graph)>(graph), new_results);
     }
 }
 
@@ -1068,16 +1094,23 @@ constexpr auto visit_flow_outputs_impl(visit_func_t visitor, graph_t graph, curr
 }
 
 template <typename visit_func_t, typename graph_t>
-constexpr auto visit_flow(visit_func_t visitor, graph_t graph)
+constexpr auto visit_flow(visit_func_t visitor, graph_t&& graph)
 {
-    auto all_results = visit_flow_inputs_impl<visit_func_t, graph_t, 0>(visitor, graph, std::tuple<>{});
+    auto all_results = visit_flow_inputs_impl<visit_func_t, graph_t, 0>(visitor, std::forward<graph_t>(graph), std::tuple<>{});
     return std::get<graph.node_count - 1>(all_results);
 }
 
 template <typename visit_func_t, typename graph_t>
-constexpr auto visit_flow_transform(visit_func_t visitor, graph_t in_graph)
+constexpr auto visit_flow_all(visit_func_t visitor, graph_t graph)
 {
-    auto all_results = visit_flow_inputs_impl<visit_func_t, graph_t, 0>(visitor, in_graph, std::tuple<>{});
+    auto all_results = visit_flow_inputs_impl<visit_func_t, graph_t, 0>(visitor, std::forward<graph_t>(graph), std::tuple<>{});
+    return all_results;
+}
+
+template <typename visit_func_t, typename graph_t>
+constexpr auto visit_flow_transform(visit_func_t visitor, graph_t&& in_graph)
+{
+    auto all_results = visit_flow_inputs_impl<visit_func_t, graph_t, 0>(visitor, std::forward<graph_t>(in_graph), std::tuple<>{});
     auto new_graph   = [&]<size_t... Is>(std::index_sequence<Is...>)
     {
         return graph{ node_description<std::tuple_element_t<Is, decltype(all_results)>, std::get<Is>(in_graph.node_descriptions).input_indices, std::get<Is>(in_graph.node_descriptions).output_indices>{ std::get<Is>(std::move(all_results)) }... };

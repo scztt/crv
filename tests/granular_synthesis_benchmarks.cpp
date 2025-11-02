@@ -3,6 +3,7 @@
 #include <compile_time_values.hpp>
 #include <graph/digraph.hpp>
 #include <graph/graph_processing.hpp>
+#include <graph_helpers.hpp>
 #include <interpolation.hpp>
 #include <math.hpp>
 #include <meta_iterator.hpp>
@@ -28,88 +29,10 @@ THIRD_PARTY_INCLUDES_END
 using namespace phs;
 namespace n = phs::nodes;
 
-// Reuse the visitor and graph infrastructure from interpolation tests
-template <auto options>
-struct apply_shape_visitor
+template <size_t rows, size_t cols, typename inputs_t>
+auto make_granular_visitor(inputs_t const& inputs, size_t row_offset, size_t col_offset)
 {
-    template <typename T>
-        requires(digraph::is_node_with_options<T>)
-    auto operator()(T value, auto... inputs) const
-    {
-        return value.template make<options>();
-    }
-
-    template <typename T>
-        requires(!digraph::is_node_with_options<T>)
-    auto operator()(T value, auto...) const
-    {
-        return value;
-    }
-};
-
-// Visitor struct for granular synthesis graph processing
-template <typename InputsTuple, size_t rows, size_t cols>
-struct granular_graph_visitor
-{
-    InputsTuple inputs;
-    size_t row_offset;
-    size_t col_offset;
-
-    // Position input handling
-    template <typename T>
-        requires(std::is_same_v<std::remove_cvref_t<T>, nodes::cursor_input_tag>)
-    auto operator()(T) const
-    {
-        return cursor::make(cv<rows>, cv<cols>, row_offset, col_offset);
-    }
-
-    // Input node with index
-    template <typename V>
-        requires(is_input_token<V>)
-    auto operator()(V) const -> decltype(auto)
-    {
-        constexpr size_t index = V::index;
-        return std::get<index>(inputs);
-    }
-
-    // Named input node with tag_spec
-    template <typename T>
-        requires(is_tag_spec<T>)
-    auto operator()(T spec) const -> decltype(auto)
-    {
-        return inputs[spec];
-    }
-
-    // Operation node - handle custom ops that have operator()
-    template <typename F, typename... Is>
-        requires(std::is_invocable_v<std::remove_cvref_t<F>, Is...>)
-    __attribute__((always_inline)) auto operator()(F value, Is... input_values) const
-    {
-        return value(input_values...);
-    }
-
-    // Everything else - constants and values
-    template <typename V, typename... Is>
-        requires(!std::is_invocable_v<std::remove_cvref_t<V>, Is...>)
-    auto operator()(V value, Is... input_values) const
-    {
-        static_assert(sizeof...(input_values) == 0, "Unhandled node type in graph processing");
-        return value;
-    }
-};
-
-template <auto rows, auto cols>
-auto with_shape(auto&& g)
-{
-    using option_t         = properties<props::rows, props::cols>;
-    constexpr auto options = option_t::make(rows, cols);
-    return visit_flow_transform(apply_shape_visitor<options>{}, std::forward<decltype(g)>(g));
-}
-
-template <size_t rows, size_t cols>
-auto make_granular_visitor(auto const& inputs, size_t row_offset, size_t col_offset)
-{
-    return granular_graph_visitor<std::remove_cvref_t<decltype(inputs)>, rows, cols>{ inputs, row_offset, col_offset };
+    return graph_visitor<rows, cols, inputs_t const&>{ inputs, row_offset, col_offset };
 }
 
 // ==============================================================================

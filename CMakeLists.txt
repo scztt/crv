@@ -132,6 +132,7 @@ add_executable(tests
     tests/iteration_utilities.cpp
     tests/mathematical_operations.cpp
     tests/simple_memory_test.cpp
+    tests/iterated_graph_processing.cpp
     tests/memory_access_tests.cpp
     tests/meta_iterators.cpp
     tests/simd/block_functions.cpp
@@ -140,15 +141,14 @@ add_executable(tests
     tests/simd/transpose_memory_test.cpp
 )
 
+target_include_directories(tests PRIVATE tests/)
+
 target_link_libraries(tests 
     PRIVATE 
     ArrayUGens
     Catch2::Catch2WithMain
 )
 
-target_compile_options(tests PRIVATE 
-    # -gsimple-template-names
-)
 ####################################################################################################
 
 ####################################################################################################
@@ -180,6 +180,8 @@ target_link_libraries(benchmarks
     ArrayUGens
     Catch2::Catch2WithMain
 )
+
+target_include_directories(benchmarks PRIVATE tests/)
 
 target_compile_definitions(benchmarks PRIVATE ENABLE_BENCHMARKS)
 target_link_options(benchmarks PRIVATE -flto)

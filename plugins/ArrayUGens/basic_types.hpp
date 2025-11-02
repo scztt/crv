@@ -1,6 +1,7 @@
 #pragma once
 
 #include <numerics.hpp>
+#include <type_traits>
 #include <util/is_vector.hpp>
 
 #include <tuple>
@@ -27,6 +28,13 @@ struct is_input_token_impl<input_token<input_index>> : std::true_type
 {
 };
 
+struct no_state
+{
+};
+
+template <typename type>
+concept is_no_state = std::is_same_v<type, no_state>;
+
 } // namespace detail
 
 enum class axis
@@ -36,6 +44,8 @@ enum class axis
 };
 
 using detail::input_token;
+using detail::is_no_state;
+using detail::no_state;
 
 template <typename T>
 concept is_input_token = detail::is_input_token_impl<T>::value;

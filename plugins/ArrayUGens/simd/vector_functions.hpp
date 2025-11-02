@@ -211,29 +211,29 @@ constexpr auto cast(const vector<T, size>& vec) -> vector<new_value_t, size>
     }
 }
 
-template <typename T, size_t size>
+template <typename type_t, size_t size>
 auto maybe_broadcast(auto value)
 {
     if constexpr (requires { value[0]; })
     {
         using vector_value_t = std::remove_cvref_t<decltype(value[0])>;
-        if constexpr (std::is_same_v<vector_value_t, T>)
+        if constexpr (std::is_same_v<vector_value_t, type_t>)
         {
             return value;
         }
         else
         {
-            vector<T, size> result;
+            vector<type_t, size> result;
             for (size_t i = 0; i < size; ++i)
             {
-                result[i] = static_cast<T>(value[i]);
+                result[i] = static_cast<type_t>(value[i]);
             }
             return result;
         }
     }
     else
     {
-        return vector_filled<size>(static_cast<T>(value));
+        return vector_filled<size>(static_cast<type_t>(value));
     }
 }
 

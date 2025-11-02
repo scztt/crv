@@ -1,7 +1,6 @@
 #pragma once
 
 #include <basic_types.hpp>
-#include <compile_time_values.hpp>
 #include <mixin.hpp>
 #include <tag.hpp>
 

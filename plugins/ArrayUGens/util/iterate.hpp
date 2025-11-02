@@ -28,6 +28,20 @@ constexpr auto reverse_steps()
     }(std::make_index_sequence<N>{});
 }
 
+template <typename func_t>
+constexpr auto reversed(func_t function)
+{
+    return [function](auto&&... args)
+    {
+        return [&]<size_t... Is>(std::index_sequence<Is...>)
+        {
+            constexpr size_t N = sizeof...(args);
+            auto arg_tuple     = std::forward_as_tuple(std ::forward<decltype(args)>(args)...);
+            // Actually reverse the order: N-1-Is instead of Is
+            return function(std::get<N - 1 - Is>(std::move(arg_tuple))...);
+        }(std::make_index_sequence<sizeof...(args)>{});
+    };
+}
 template <size_t Steps, size_t... OtherSteps, typename F>
 constexpr auto iterated(F&& function)
 {

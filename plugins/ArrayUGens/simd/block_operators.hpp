@@ -11,15 +11,17 @@
 namespace phs::simd::detail
 {
 
+// @TODO: Improve behavior with compile time values - this might be tricky!
+
 // Generic operator application for simd::block and scalar
 template <auto Op, typename T, size_t rows_v, size_t cols_v, axis axis_v, is_arithmetic scalar_t>
 auto apply_operator(simd::block<T, rows_v, cols_v, axis_v> block, scalar_t scalar)
 {
-    using result_t        = decltype(Op(std::declval<T>(), std::declval<scalar_t>()));
+    using result_t        = unwrapped_type<decltype(Op(std::declval<T>(), std::declval<scalar_t>()))>;
     constexpr size_t size = rows_v * cols_v;
 
-    auto vec_block  = simd::maybe_broadcast<result_t, size>(block.value);
-    auto vec_scalar = simd::maybe_broadcast<result_t, size>(scalar);
+    auto vec_block  = maybe_broadcast<result_t, size>(unwrap_value(block.value));
+    auto vec_scalar = maybe_broadcast<result_t, size>(unwrap_value(scalar));
 
     return simd::block<result_t, rows_v, cols_v, axis_v>(Op(vec_block, vec_scalar));
 }
@@ -28,11 +30,11 @@ auto apply_operator(simd::block<T, rows_v, cols_v, axis_v> block, scalar_t scala
 template <auto Op, is_arithmetic scalar_t, typename T, size_t rows_v, size_t cols_v, axis axis_v>
 auto apply_operator(scalar_t scalar, simd::block<T, rows_v, cols_v, axis_v> block)
 {
-    using result_t        = decltype(Op(std::declval<scalar_t>(), std::declval<T>()));
+    using result_t        = unwrapped_type<decltype(Op(std::declval<scalar_t>(), std::declval<T>()))>;
     constexpr size_t size = rows_v * cols_v;
 
-    auto vec_scalar = simd::maybe_broadcast<result_t, size>(scalar);
-    auto vec_block  = simd::maybe_broadcast<result_t, size>(block.value);
+    auto vec_scalar = maybe_broadcast<result_t, size>(unwrap_value(scalar));
+    auto vec_block  = maybe_broadcast<result_t, size>(unwrap_value(block.value));
 
     return simd::block<result_t, rows_v, cols_v, axis_v>(Op(vec_scalar, vec_block));
 }

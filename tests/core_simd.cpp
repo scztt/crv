@@ -122,28 +122,28 @@ TEST_CASE("SIMD Block Math Operations", "[simd][math]")
     {
         auto result = a + b;
         simd::block<float, 2, 2, axis::row> expected{ { 6.0f, 8.0f }, { 10.0f, 12.0f } };
-        REQUIRE_THAT(result, ApproximatelyEquals(expected));
+        CHECK_THAT(result, ApproximatelyEquals(expected));
     }
 
     SECTION("Subtraction")
     {
         auto result = b - a;
         simd::block<float, 2, 2, axis::row> expected{ { 4.0f, 4.0f }, { 4.0f, 4.0f } };
-        REQUIRE_THAT(result, ApproximatelyEquals(expected));
+        CHECK_THAT(result, ApproximatelyEquals(expected));
     }
 
     SECTION("Multiplication")
     {
         auto result = a * b;
         simd::block<float, 2, 2, axis::row> expected{ { 5.0f, 12.0f }, { 21.0f, 32.0f } };
-        REQUIRE_THAT(result, ApproximatelyEquals(expected));
+        CHECK_THAT(result, ApproximatelyEquals(expected));
     }
 
     SECTION("Division")
     {
         auto result = b / a;
         simd::block<float, 2, 2, axis::row> expected{ { 5.0f, 3.0f }, { 7.0f / 3.0f, 2.0f } };
-        REQUIRE_THAT(result, ApproximatelyEquals(expected, 1e-5f));
+        CHECK_THAT(result, ApproximatelyEquals(expected, 1e-5f));
     }
 }
 
@@ -309,7 +309,7 @@ TEST_CASE("SIMD Block Transpose Operations", "[simd][transpose]")
         auto result = simd::transpose_block_memory(input);
 
         simd::block<float, 2, 2, axis::row> expected{ { 1.0f, 2.0f }, { 3.0f, 4.0f } };
-        REQUIRE_THAT(result, ApproximatelyEquals(expected));
+        CHECK_THAT(result, ApproximatelyEquals(expected));
     }
 
     SECTION("4x4 transpose")
@@ -317,7 +317,7 @@ TEST_CASE("SIMD Block Transpose Operations", "[simd][transpose]")
         simd::block<float, 4, 4, axis::row> input{ { 1.0f, 2.0f, 3.0f, 4.0f }, { 5.0f, 6.0f, 7.0f, 8.0f }, { 9.0f, 10.0f, 11.0f, 12.0f }, { 13.0f, 14.0f, 15.0f, 16.0f } };
         auto result = simd::transpose_block_memory(input);
         simd::block<float, 4, 4, axis::row> expected{ { 1.0f, 2.0f, 3.0f, 4.0f }, { 5.0f, 6.0f, 7.0f, 8.0f }, { 9.0f, 10.0f, 11.0f, 12.0f }, { 13.0f, 14.0f, 15.0f, 16.0f } };
-        REQUIRE_THAT(result, ApproximatelyEquals(expected));
+        CHECK_THAT(result, ApproximatelyEquals(expected));
     }
 }
 
@@ -330,7 +330,7 @@ TEST_CASE("SIMD Block Concatenation", "[simd][concatenation]")
 
         auto result = simd::hcat(left, right);
         simd::block<float, 2, 4, axis::col> expected{ { 1.0f, 2.0f, 5.0f, 6.0f }, { 3.0f, 4.0f, 7.0f, 8.0f } };
-        REQUIRE_THAT(result, ApproximatelyEquals(expected));
+        CHECK_THAT(result, ApproximatelyEquals(expected));
     }
 
     SECTION("Vertical concatenation")
@@ -340,7 +340,7 @@ TEST_CASE("SIMD Block Concatenation", "[simd][concatenation]")
 
         auto result = simd::vcat(top, bottom);
         simd::block<float, 4, 2, axis::col> expected{ { 1.0f, 2.0f }, { 3.0f, 4.0f }, { 5.0f, 6.0f }, { 7.0f, 8.0f } };
-        REQUIRE_THAT(result, ApproximatelyEquals(expected));
+        CHECK_THAT(result, ApproximatelyEquals(expected));
     }
 }
 
@@ -352,14 +352,14 @@ TEST_CASE("SIMD Block Slicing", "[simd][slicing]")
     {
         auto result = input.slice<2, 2>(0, 0);
         simd::block<float, 2, 2, axis::col> expected{ { 1.0f, 2.0f }, { 5.0f, 6.0f } };
-        REQUIRE_THAT(result, ApproximatelyEquals(expected));
+        CHECK_THAT(result, ApproximatelyEquals(expected));
     }
 
     SECTION("2x2 slice from center")
     {
         auto result = input.slice<2, 2>(1, 1);
         simd::block<float, 2, 2, axis::col> expected{ { 6.0f, 7.0f }, { 10.0f, 11.0f } };
-        REQUIRE_THAT(result, ApproximatelyEquals(expected));
+        CHECK_THAT(result, ApproximatelyEquals(expected));
     }
 }
 
@@ -372,7 +372,7 @@ TEST_CASE("Double Precision Support", "[simd][double]")
 
         auto result = a + b;
         simd::block<double, 2, 2, axis::col> expected{ { 1.1, 2.2 }, { 3.3, 4.4 } };
-        REQUIRE_THAT(result, ApproximatelyEquals(expected, 1e-15));
+        CHECK_THAT(result, ApproximatelyEquals(expected, 1e-15));
     }
 }
 

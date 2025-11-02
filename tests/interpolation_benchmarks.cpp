@@ -1,8 +1,12 @@
-#include "graph/memory.hpp"
+#include <catch2/benchmark/catch_benchmark.hpp>
+#include <catch2/catch_test_macros.hpp>
+
 #include <basic_types.hpp>
 #include <compile_time_values.hpp>
 #include <graph/digraph.hpp>
 #include <graph/graph_processing.hpp>
+#include <graph/memory.hpp>
+#include <graph_helpers.hpp>
 #include <interpolation.hpp>
 #include <meta_iterator.hpp>
 #include <node_syntax.hpp>
@@ -12,14 +16,13 @@
 #include <util/transformations.hpp>
 
 THIRD_PARTY_INCLUDES_BEGIN
+#include <kfr/kfr.h>
+THIRD_PARTY_INCLUDES_END
+
 #include <algorithm>
-#include <catch2/benchmark/catch_benchmark.hpp>
-#include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <kfr/kfr.h>
-THIRD_PARTY_INCLUDES_END
 
 namespace phs
 {
@@ -29,88 +32,10 @@ namespace phs
 
 namespace n = nodes;
 
-// Reuse the visitor and graph infrastructure from the working tests
-template <auto options>
-struct apply_shape_visitor
+template <typename inputs_t>
+auto run_graph(inputs_t const& inputs, auto const& graph, is_cv_any auto rows, is_cv_any auto cols)
 {
-    template <typename T>
-        requires(digraph::is_node_with_options<T>)
-    auto operator()(T value, auto... inputs) const
-    {
-        return value.template make<options>();
-    }
-
-    template <typename T>
-        requires(!digraph::is_node_with_options<T>)
-    auto operator()(T value, auto...) const
-    {
-        return value;
-    }
-};
-
-// Visitor struct for graph processing
-template <typename InputsTuple, bool debug_v = true>
-struct benchmark_graph_visitor
-{
-    InputsTuple inputs;
-
-    // Input node with index
-    template <typename V>
-        requires(is_input_token<V>)
-    auto operator()(V) const -> decltype(auto)
-    {
-        constexpr size_t index = V::index;
-        return std::get<index>(inputs);
-    }
-
-    // Named input node with tag_spec
-    template <typename T>
-        requires(is_tag_spec<T>)
-    auto operator()(T spec) const -> decltype(auto)
-    {
-        return inputs[spec];
-    }
-
-    // Operation node - handle custom ops that have operator()
-    template <typename F, typename... Is>
-        requires(std::is_invocable_v<std::remove_cvref_t<F>, Is...>)
-    __attribute__((always_inline)) auto operator()(F value, Is... input_values) const
-    {
-        if constexpr (debug_v)
-        {
-            // Debug output
-            auto result = value(input_values...);
-            INFO("Node: " << typeid(F).name() << " with inputs produced result with value: " << result);
-
-            return result;
-        }
-        else
-        {
-            return value(input_values...);
-        }
-    }
-
-    // Everything else - constants and values
-    template <typename V, typename... Is>
-        requires(!std::is_invocable_v<std::remove_cvref_t<V>, Is...>)
-    auto operator()(V value, Is... input_values) const
-    {
-        static_assert(sizeof...(input_values) == 0, "Unhandled node type in graph processing");
-        return value;
-    }
-};
-
-template <auto rows, auto cols>
-auto with_shape(auto&& g)
-{
-    using option_t         = properties<props::rows, props::cols>;
-    constexpr auto options = option_t::make(rows, cols);
-    return visit_flow_transform(apply_shape_visitor<options>{}, std::forward<decltype(g)>(g));
-}
-
-auto run_graph(auto const& inputs, auto const& graph, is_cv_any auto rows, is_cv_any auto cols)
-{
-    auto visitor = benchmark_graph_visitor<std::remove_cvref_t<decltype(inputs)>, true>{ inputs };
+    auto visitor = graph_visitor<1, 4, inputs_t const&>{ inputs };
     return visit_flow(visitor, with_shape<rows, cols>(graph));
 }
 
@@ -417,7 +342,7 @@ __attribute__((noinline)) auto simd_interpolation_throughput(const float* audio_
 }
 
 // Benchmark wrapper functions - all use 4-column SIMD blocks for now
-__attribute__((noinline)) auto benchmark_simd_throughput(const float* audio_data, float* audio_out_data, size_t sample_count, float factor, is_cv<u32> auto simd_cols)
+__attribute__((noinline)) auto benchmark_simd_throughput(const float* audio_data, float* audio_out_data, size_t sample_count, float factor, is_cv<u64> auto simd_cols)
 {
     return simd_interpolation_throughput(audio_data, audio_out_data, sample_count, factor, cv<1u>, simd_cols);
 }
@@ -492,7 +417,7 @@ TEST_CASE("Interpolation Throughput Benchmarks", "[benchmark][interpolation][thr
 
         BENCHMARK("0.5x Downsampling - SIMD 1×1")
         {
-            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 0.5, cv<1u>);
+            return benchmark_simd_throughput(audio_data.get(), audio_out_data.get(), TEST_SAMPLES, 1.122f, cv<1u>);
         };
 
         BENCHMARK("0.5x Downsampling - SIMD 1×4")

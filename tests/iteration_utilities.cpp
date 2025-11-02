@@ -128,12 +128,12 @@ TEST_CASE("Iteration Utilities - Pattern Generation")
             });
 
         // Verify gradient: {{0.0, 0.33, 0.67, 1.0}, {0.0, 0.33, 0.67, 1.0}}
-        REQUIRE_THAT(h_gradient.at(0, 0), WithinAbs(0.0, 1e-10));
-        REQUIRE_THAT(h_gradient.at(0, 1), WithinAbs(1.0 / 3.0, 1e-10));
-        REQUIRE_THAT(h_gradient.at(0, 2), WithinAbs(2.0 / 3.0, 1e-10));
-        REQUIRE_THAT(h_gradient.at(0, 3), WithinAbs(1.0, 1e-10));
-        REQUIRE_THAT(h_gradient.at(1, 0), WithinAbs(0.0, 1e-10));
-        REQUIRE_THAT(h_gradient.at(1, 3), WithinAbs(1.0, 1e-10));
+        CHECK_THAT(h_gradient.at(0, 0), WithinAbs(0.0, 1e-10));
+        CHECK_THAT(h_gradient.at(0, 1), WithinAbs(1.0 / 3.0, 1e-10));
+        CHECK_THAT(h_gradient.at(0, 2), WithinAbs(2.0 / 3.0, 1e-10));
+        CHECK_THAT(h_gradient.at(0, 3), WithinAbs(1.0, 1e-10));
+        CHECK_THAT(h_gradient.at(1, 0), WithinAbs(0.0, 1e-10));
+        CHECK_THAT(h_gradient.at(1, 3), WithinAbs(1.0, 1e-10));
     }
 
     SECTION("Distance from Center")
@@ -148,10 +148,10 @@ TEST_CASE("Iteration Utilities - Pattern Generation")
             });
 
         // Verify distances (squared)
-        REQUIRE_THAT(distance_block.at(1, 1), WithinAbs(0.0, 1e-10)); // Center
-        REQUIRE_THAT(distance_block.at(0, 1), WithinAbs(1.0, 1e-10)); // Above center
-        REQUIRE_THAT(distance_block.at(1, 0), WithinAbs(1.0, 1e-10)); // Left of center
-        REQUIRE_THAT(distance_block.at(0, 0), WithinAbs(2.0, 1e-10)); // Diagonal
+        CHECK_THAT(distance_block.at(1, 1), WithinAbs(0.0, 1e-10)); // Center
+        CHECK_THAT(distance_block.at(0, 1), WithinAbs(1.0, 1e-10)); // Above center
+        CHECK_THAT(distance_block.at(1, 0), WithinAbs(1.0, 1e-10)); // Left of center
+        CHECK_THAT(distance_block.at(0, 0), WithinAbs(2.0, 1e-10)); // Diagonal
     }
 
     SECTION("Binary Pattern")
@@ -252,7 +252,7 @@ TEST_CASE("Iteration Utilities - Advanced Operations")
         double center_val = gaussian_kernel.at(1, 1);
         CHECK(center_val > gaussian_kernel.at(0, 0)); // Center > corner
         CHECK(center_val > gaussian_kernel.at(0, 1)); // Center > edge
-        REQUIRE_THAT(center_val, WithinAbs(1.0, 1e-10)); // Center should be ~1.0
+        CHECK_THAT(center_val, WithinAbs(1.0, 1e-10)); // Center should be ~1.0
     }
 
     SECTION("Spiral Pattern with Lookup")
@@ -340,10 +340,10 @@ TEST_CASE("Iteration Utilities - iterated_nested for block Construction")
             });
 
         // Verify normalized values
-        REQUIRE_THAT(normalized_coords.at(0, 0), WithinAbs(0.0, 1e-10)); // 0/2 + 0/1
-        REQUIRE_THAT(normalized_coords.at(0, 1), WithinAbs(1.0, 1e-10)); // 0/2 + 1/1
-        REQUIRE_THAT(normalized_coords.at(1, 0), WithinAbs(0.5, 1e-10)); // 1/2 + 0/1
-        REQUIRE_THAT(normalized_coords.at(2, 1), WithinAbs(2.0, 1e-10)); // 2/2 + 1/1
+        CHECK_THAT(normalized_coords.at(0, 0), WithinAbs(0.0, 1e-10)); // 0/2 + 0/1
+        CHECK_THAT(normalized_coords.at(0, 1), WithinAbs(1.0, 1e-10)); // 0/2 + 1/1
+        CHECK_THAT(normalized_coords.at(1, 0), WithinAbs(0.5, 1e-10)); // 1/2 + 0/1
+        CHECK_THAT(normalized_coords.at(2, 1), WithinAbs(2.0, 1e-10)); // 2/2 + 1/1
     }
 
     SECTION("1D Sequence Construction")

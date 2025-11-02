@@ -1,8 +1,11 @@
 #pragma once
 
+#include "simd/block.hpp"
 #include <graph/digraph.hpp>
 #include <graph/graph_processing.hpp>
 #include <interpolation.hpp>
+#include <span>
+#include <type_traits>
 #include <util/apply.hpp>
 
 #include <iostream>
@@ -17,6 +20,9 @@ using namespace digraph;
 struct cursor_input_tag
 {
 };
+
+template <typename T>
+concept is_cursor_input_tag = std::is_same_v<std::remove_cvref_t<T>, nodes::cursor_input_tag>;
 
 template <auto tag, auto description>
 struct cursor_output_tag
@@ -123,22 +129,26 @@ constexpr auto load_n(auto memory, auto rows, auto cols)
     return make_node(ops::load_n, make_node(memory), make_node(rows), make_node(cols));
 }
 
-template <auto options, interpolation::method method_v>
+template <interpolation::method method_v>
 struct interpolated_load_op
 {
-    template <typename... Args>
-    constexpr auto operator()(Args&&... args) const
+    template <auto options>
+    struct node
     {
-        constexpr auto rows = options[props::rows];
-        constexpr auto cols = options[props::cols];
-        return interpolation::interpolated_load<rows, cols, method_v>(std::forward<Args>(args)...);
-    }
+        template <typename... Args>
+        constexpr auto operator()(Args&&... args) const
+        {
+            constexpr auto rows = options[props::rows];
+            constexpr auto cols = options[props::cols];
+            return interpolation::interpolated_load<rows, cols, method_v>(std::forward<Args>(args)...);
+        }
+    };
 };
 
 template <interpolation::method method_v = interpolation::method::linear>
 constexpr auto interpolated_load(auto... args)
 {
-    return make_node(node_with_options<interpolated_load_op, method_v>{}, make_node(std::forward<decltype(args)>(args))...);
+    return make_node(node_with_options<interpolated_load_op<method_v>::template node>{}, make_node(std::forward<decltype(args)>(args))...);
 }
 
 template <auto rows, auto cols>
@@ -308,40 +318,47 @@ constexpr auto as_properties(auto... inputs)
     return make_node(make_func, make_node(inputs)...);
 }
 
-// Polynomial evaluation node using Horner's method
-// coefficients are in order: c_0, c_1, c_2, ...
-// So polynomial(x, a, b, c) evaluates a + bx + cx^2
-template <typename... Coeffs>
+constexpr auto mul_add_coefs_rest(auto accum, auto x_val, auto coef, auto... coefs)
+{
+    auto result = accum * x_val + coef;
+    if constexpr (sizeof...(coefs) == 0)
+    {
+        return result;
+    }
+    else
+    {
+        return mul_add_coefs_rest(result, x_val, coefs...);
+    }
+}
+
+constexpr auto mul_add_coefs(auto x_val, auto coef, auto... coefs)
+{
+    auto result = coef;
+    if constexpr (sizeof...(coefs) == 0)
+    {
+        return result;
+    }
+    else
+    {
+        return mul_add_coefs_rest(result, x_val, coefs...);
+    }
+}
+
+template <typename... coeffs_t>
 struct polynomial_op
 {
-    template <typename T, typename... CoefTypes>
-    constexpr auto operator()(T x_val, CoefTypes... coefs) const
+    constexpr auto operator()(auto x_val, auto... coefs) const
     {
-        using base_t = std::remove_cvref_t<T>;
-        // Check if this is a simd::block by checking for the axis member type
-        if constexpr (requires { typename base_t::axis_t; })
+        using base_t = std::remove_cvref_t<decltype(unwrap_value(x_val))>;
+
+        if constexpr (simd::is_block<base_t>)
         {
-            // Apply polynomial element-wise to simd::block
-            using result_t = base_t;
-            using elem_t   = typename base_t::value_type;
-            simd::vector<elem_t, base_t::size> result;
-            for (size_t i = 0; i < base_t::size; ++i)
-            {
-                elem_t res   = elem_t{ 0 };
-                elem_t x_pow = elem_t{ 1 };
-                elem_t x     = x_val.value[i];
-                ((res += coefs * x_pow, x_pow *= x), ...);
-                result[i] = res;
-            }
-            return result_t(result);
+            auto result = mul_add_coefs(x_val, coefs...);
+            return result;
         }
         else
         {
-            // Simple polynomial evaluation for scalars
-            using elem_t  = T;
-            elem_t result = elem_t{ 0 };
-            elem_t x_pow  = elem_t{ 1 };
-            ((result += coefs * x_pow, x_pow *= x_val), ...);
+            auto result = mul_add_coefs(x_val, coefs...);
             return result;
         }
     }
@@ -350,8 +367,8 @@ struct polynomial_op
 template <typename... Coeffs>
 constexpr auto polynomial(auto x, Coeffs... coefficients)
 {
-    constexpr auto apply = apply_values<polynomial_op<Coeffs...>{}>;
-    return make_node(apply, x, make_node(coefficients)...);
+    // Reverse coefficient order so that first coeff is highest degree
+    return make_node(polynomial_op<Coeffs...>{}, x, make_node(coefficients)...);
 }
 
 // Basic trig nodes - handle both scalar and simd::block inputs
