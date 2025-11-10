@@ -144,7 +144,7 @@ auto make_structured_visitor(const Graph& graph)
     };
 }
 
-// Helper function to print graph traversal using visit_flow
+// Helper function to print graph traversal using visit_fold
 template <typename Graph>
 void print_graph_traversal(const Graph& graph)
 {
@@ -183,7 +183,7 @@ void print_graph_traversal(const Graph& graph)
         }
     };
 
-    auto result = visit_flow(print_visitor, graph);
+    auto result = visit_fold(print_visitor, graph);
     std::cout << "  Final result: " << result << "\n";
 }
 

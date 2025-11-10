@@ -70,12 +70,16 @@ __attribute__((noinline)) auto create_granular_synthesis_graph()
     constexpr auto scale  = n::input(inputs::scale);
 
     // Create blocks of row and column indices using the utility functions
-    constexpr auto row_indices = n::steps<T, axis::col>(n::property(cursor, props::row_offset) * n::property(scale, props::rows_f), cv<0>, n::property(cursor, props::cols));
-    constexpr auto col_indices = n::steps<T, axis::col>(n::property(cursor, props::col_offset) * n::property(scale, props::cols_f), n::property(scale, props::cols_f), n::property(cursor, props::cols));
+    constexpr auto row_indices = n::steps<T, axis::col>(
+        n::property(cursor, props::row_offset) * n::property(scale, props::rows_f), cv<0>, n::property(cursor, props::cols));
+    constexpr auto col_indices = n::steps<T, axis::col>(
+        n::property(cursor, props::col_offset) * n::property(scale, props::cols_f), n::property(scale, props::cols_f),
+        n::property(cursor, props::cols));
 
     // Function 1: Convert floating point positions to integer indices and fractions
-    constexpr auto interpolation                                                                                      = n::compute_interpolation_indices(row_indices, col_indices);
-    const auto [corrected_row_idx_block, corrected_col_idx_block, corrected_row_frac_block, corrected_col_frac_block] = n::decompose<4>(interpolation);
+    constexpr auto interpolation = n::compute_interpolation_indices(row_indices, col_indices);
+    const auto [corrected_row_idx_block, corrected_col_idx_block, corrected_row_frac_block, corrected_col_frac_block] =
+        n::decompose<4>(interpolation);
 
     // Load all the values we need using the computed indices
     constexpr auto values = n::load_n(n::input(inputs::audio_in), corrected_row_idx_block, corrected_col_idx_block);
@@ -103,7 +107,9 @@ constexpr size_t AUDIO_BUFFER_SIZE = 44100 * 10; // 10 seconds at 44.1kHz
 
 // SIMD granular synthesis throughput test
 template <size_t output_cols>
-__attribute__((noinline)) auto granular_synthesis_throughput(const float* audio_data, float* audio_data_out, uint64_t time_pointer, float sample_rate, float grain_duration, float grain_rate, float amplitude, float grain_offset)
+__attribute__((noinline)) auto granular_synthesis_throughput(
+    const float* audio_data, float* audio_data_out, uint64_t time_pointer, float sample_rate, float grain_duration, float grain_rate,
+    float amplitude, float grain_offset)
 {
     // Create block memory wrapper for input audio (treat as 1D array)
     const auto memory = block_memory<float>::make(
@@ -126,7 +132,7 @@ __attribute__((noinline)) auto granular_synthesis_throughput(const float* audio_
     // Use grain_offset converted to samples as the starting position (time_offset)
     size_t grain_offset_samples = static_cast<size_t>(grain_offset * sample_rate);
     auto visitor                = make_granular_visitor<1, output_cols>(graph_inputs, 0, grain_offset_samples);
-    auto block_result           = visit_flow(visitor, with_shape<1, output_cols>(graph));
+    auto block_result           = visit_fold(visitor, with_options<1, output_cols>(graph));
 
     // Copy results to output buffer
     for (size_t i = 0; i < output_cols; ++i)
@@ -137,7 +143,9 @@ __attribute__((noinline)) auto granular_synthesis_throughput(const float* audio_
 
 // Multi-grain synthesis throughput test
 template <size_t grain_rows, size_t output_cols>
-__attribute__((noinline)) auto multi_grain_synthesis_throughput(const float* audio_data, float* audio_data_out, uint64_t time_pointer, float sample_rate, float grain_duration, float grain_rate, float amplitude, float grain_offset)
+__attribute__((noinline)) auto multi_grain_synthesis_throughput(
+    const float* audio_data, float* audio_data_out, uint64_t time_pointer, float sample_rate, float grain_duration, float grain_rate,
+    float amplitude, float grain_offset)
 {
     // Create block memory wrapper for input audio (treat as 1D array)
     const auto memory = block_memory<float>::make(
@@ -159,8 +167,8 @@ __attribute__((noinline)) auto multi_grain_synthesis_throughput(const float* aud
 
     // Use grain_offset converted to samples as the starting position (time_offset)
     size_t grain_offset_samples = static_cast<size_t>(grain_offset * sample_rate);
-    auto visitor                = make_granular_visitor<1, output_cols>(graph_inputs, 0, grain_offset_samples); // Using single grain for now
-    auto block_result           = visit_flow(visitor, with_shape<1, output_cols>(graph)); // Using single grain for now
+    auto visitor      = make_granular_visitor<1, output_cols>(graph_inputs, 0, grain_offset_samples); // Using single grain for now
+    auto block_result = visit_fold(visitor, with_options<1, output_cols>(graph)); // Using single grain for now
 
     // Copy single grain output (no summing needed since we're using single grain)
     for (size_t col = 0; col < output_cols; ++col)
@@ -171,15 +179,21 @@ __attribute__((noinline)) auto multi_grain_synthesis_throughput(const float* aud
 
 // Benchmark wrapper functions
 template <size_t output_cols>
-__attribute__((noinline)) auto benchmark_granular_synthesis(const float* audio_data, float* audio_out_data, uint64_t time_pointer, float sample_rate, float grain_duration, float grain_rate, float amplitude, float grain_offset)
+__attribute__((noinline)) auto benchmark_granular_synthesis(
+    const float* audio_data, float* audio_out_data, uint64_t time_pointer, float sample_rate, float grain_duration, float grain_rate,
+    float amplitude, float grain_offset)
 {
-    return granular_synthesis_throughput<output_cols>(audio_data, audio_out_data, time_pointer, sample_rate, grain_duration, grain_rate, amplitude, grain_offset);
+    return granular_synthesis_throughput<output_cols>(
+        audio_data, audio_out_data, time_pointer, sample_rate, grain_duration, grain_rate, amplitude, grain_offset);
 }
 
 template <size_t grain_rows, size_t output_cols>
-__attribute__((noinline)) auto benchmark_multi_grain_synthesis(const float* audio_data, float* audio_out_data, uint64_t time_pointer, float sample_rate, float grain_duration, float grain_rate, float amplitude, float grain_offset)
+__attribute__((noinline)) auto benchmark_multi_grain_synthesis(
+    const float* audio_data, float* audio_out_data, uint64_t time_pointer, float sample_rate, float grain_duration, float grain_rate,
+    float amplitude, float grain_offset)
 {
-    return multi_grain_synthesis_throughput<grain_rows, output_cols>(audio_data, audio_out_data, time_pointer, sample_rate, grain_duration, grain_rate, amplitude, grain_offset);
+    return multi_grain_synthesis_throughput<grain_rows, output_cols>(
+        audio_data, audio_out_data, time_pointer, sample_rate, grain_duration, grain_rate, amplitude, grain_offset);
 }
 
 // ==============================================================================
@@ -211,22 +225,26 @@ TEST_CASE("Granular Synthesis Benchmarks", "[benchmark][granular][synthesis]")
     {
         BENCHMARK("Single Grain 1×64 output")
         {
-            benchmark_granular_synthesis<64>(audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, GRAIN_DURATION, GRAIN_RATE, AMPLITUDE, GRAIN_OFFSET);
+            benchmark_granular_synthesis<64>(
+                audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, GRAIN_DURATION, GRAIN_RATE, AMPLITUDE, GRAIN_OFFSET);
         };
 
         BENCHMARK("Single Grain 1×128 output")
         {
-            benchmark_granular_synthesis<128>(audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, GRAIN_DURATION, GRAIN_RATE, AMPLITUDE, GRAIN_OFFSET);
+            benchmark_granular_synthesis<128>(
+                audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, GRAIN_DURATION, GRAIN_RATE, AMPLITUDE, GRAIN_OFFSET);
         };
 
         BENCHMARK("Single Grain 1×256 output")
         {
-            benchmark_granular_synthesis<256>(audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, GRAIN_DURATION, GRAIN_RATE, AMPLITUDE, GRAIN_OFFSET);
+            benchmark_granular_synthesis<256>(
+                audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, GRAIN_DURATION, GRAIN_RATE, AMPLITUDE, GRAIN_OFFSET);
         };
 
         BENCHMARK("Single Grain 1×512 output")
         {
-            benchmark_granular_synthesis<512>(audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, GRAIN_DURATION, GRAIN_RATE, AMPLITUDE, GRAIN_OFFSET);
+            benchmark_granular_synthesis<512>(
+                audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, GRAIN_DURATION, GRAIN_RATE, AMPLITUDE, GRAIN_OFFSET);
         };
     }
 
@@ -241,22 +259,26 @@ TEST_CASE("Granular Synthesis Benchmarks", "[benchmark][granular][synthesis]")
     {
         BENCHMARK("Short grain (50ms)")
         {
-            benchmark_granular_synthesis<256>(audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, 0.05f, GRAIN_RATE, AMPLITUDE, GRAIN_OFFSET);
+            benchmark_granular_synthesis<256>(
+                audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, 0.05f, GRAIN_RATE, AMPLITUDE, GRAIN_OFFSET);
         };
 
         BENCHMARK("Long grain (200ms)")
         {
-            benchmark_granular_synthesis<256>(audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, 0.2f, GRAIN_RATE, AMPLITUDE, GRAIN_OFFSET);
+            benchmark_granular_synthesis<256>(
+                audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, 0.2f, GRAIN_RATE, AMPLITUDE, GRAIN_OFFSET);
         };
 
         BENCHMARK("Half-speed playback")
         {
-            benchmark_granular_synthesis<256>(audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, GRAIN_DURATION, 0.5f, AMPLITUDE, GRAIN_OFFSET);
+            benchmark_granular_synthesis<256>(
+                audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, GRAIN_DURATION, 0.5f, AMPLITUDE, GRAIN_OFFSET);
         };
 
         BENCHMARK("Double-speed playback")
         {
-            benchmark_granular_synthesis<256>(audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, GRAIN_DURATION, 2.0f, AMPLITUDE, GRAIN_OFFSET);
+            benchmark_granular_synthesis<256>(
+                audio_data.get(), audio_out_data.get(), TIME_POINTER, SAMPLE_RATE, GRAIN_DURATION, 2.0f, AMPLITUDE, GRAIN_OFFSET);
         };
     }
 }
@@ -275,8 +297,7 @@ TEST_CASE("Granular Synthesis Correctness", "[test][granular]")
     }
 
     benchmark_granular_synthesis<TEST_SIZE>(
-        test_data.get(),
-        test_data_out.get(),
+        test_data.get(), test_data_out.get(),
         0, // time_pointer
         44100, // sample_rate
         0.1f, // grain_duration

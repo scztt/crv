@@ -350,31 +350,6 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
 
 TEST_CASE("Digraph node transformation", "[meta_iterator ][digraph][transform]")
 {
-    SECTION("Node id operations")
-    {
-        constexpr auto node_A = Node<42>{}; // Simple value
-        constexpr auto node_B = Node<100, node_A.id>{}; // Depends on A
-
-        // Test dependency collection (unused)
-        (void)collect_dependent_nodes(node_B);
-
-        constexpr auto id = make_instance_id(cv<10>);
-        static_assert(is_empty_v<decltype(cv<10>)>);
-        static_assert(is_cv_any<decltype(id)>);
-
-        constexpr auto cv_node_A = make_node(cv<42>); // Simple value
-        constexpr auto cv_node_B = make_node(cv<100>, cv_node_A); // Depends on A
-
-        // constexpr auto cv_ids = make_id_tuple<2>(cv_node_A, cv_node_B);
-        // STATIC_CHECK(cv_ids.size() == 2);
-        // STATIC_CHECK(cv_ids[0] == cv_node_A.get().id);
-        // STATIC_CHECK(cv_ids[1] == cv_node_B.get().id);
-        // STATIC_CHECK(std::remove_cvref_t<decltype(cv_node_A.get())>::type_id == cv_node_A.get().id);
-        // STATIC_CHECK(std::remove_cvref_t<decltype(cv_node_B.get())>::type_id == cv_node_B.get().id);
-
-        // Test dependency collection (unused)
-        (void)collect_dependent_nodes(cv_node_B);
-    }
     SECTION("Node value extraction and transformation")
     {
         // Create digraph nodes with lambda values

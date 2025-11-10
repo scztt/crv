@@ -101,7 +101,7 @@ TEST_CASE("Tree-shaped graph", "[graph][construction]")
 ////////////////////////////////////////////////////////////
 // VISIT_FLOW TESTS
 
-TEST_CASE("visit_flow with simple computation", "[graph][visitor]")
+TEST_CASE("visit_fold with simple computation", "[graph][visitor]")
 {
     // Create computation graph
     constexpr auto A = make_node(cv<5>);
@@ -123,12 +123,12 @@ TEST_CASE("visit_flow with simple computation", "[graph][visitor]")
         }
     };
 
-    auto result = visit_flow(compute_visitor, graph);
+    auto result = visit_fold(compute_visitor, graph);
 
     CHECK(result == 8); // 5 + 3
 }
 
-TEST_CASE("visit_flow with chained operations", "[graph][visitor]")
+TEST_CASE("visit_fold with chained operations", "[graph][visitor]")
 {
     // Create: A=2, B=3, C=A*2, D=B*2, E=C+D
     constexpr auto A = make_node(cv<2>);
@@ -157,12 +157,12 @@ TEST_CASE("visit_flow with chained operations", "[graph][visitor]")
         }
     };
 
-    auto result = visit_flow(compute_visitor, graph);
+    auto result = visit_fold(compute_visitor, graph);
 
     CHECK(result == 10);
 }
 
-TEST_CASE("visit_flow with diamond graph", "[graph][visitor]")
+TEST_CASE("visit_fold with diamond graph", "[graph][visitor]")
 {
     // Diamond: A -> B,C -> D
     constexpr auto A = make_node(cv<10>);
@@ -184,7 +184,7 @@ TEST_CASE("visit_flow with diamond graph", "[graph][visitor]")
         }
     };
 
-    auto result = visit_flow(identity_visitor, graph);
+    auto result = visit_fold(identity_visitor, graph);
 
     CHECK(result == 20);
 }
@@ -214,7 +214,7 @@ TEST_CASE("visit_graph with two simple graphs", "[graph][visitor]")
         }
     };
 
-    auto result = visit_graph(add_visitor, graph1, graph2);
+    auto result = visit_map(add_visitor, graph1, graph2);
 
     CHECK(result.output() == 30); // 10 + 20
 }
@@ -256,32 +256,6 @@ TEST_CASE("visit_graph with matching graph structures", "[graph][visitor]")
 }
 
 ////////////////////////////////////////////////////////////
-// READER COUNT ANALYSIS
-
-TEST_CASE("count_readers_for_node", "[graph][analysis]")
-{
-    // Diamond graph for reader analysis
-    constexpr auto A = make_node(cv<1>);
-    constexpr auto B = make_node(cv<2>, A);
-    constexpr auto C = make_node(cv<3>, A);
-    constexpr auto D = make_node(cv<4>, B, C);
-
-    constexpr auto graph = make_graph(D);
-    (void)graph;
-
-    // Count how many times each node is referenced
-    constexpr auto a_readers = count_readers_for_node(A.id, D);
-    constexpr auto b_readers = count_readers_for_node(B.id, D);
-    constexpr auto c_readers = count_readers_for_node(C.id, D);
-    constexpr auto d_readers = count_readers_for_node(D.id, D);
-
-    STATIC_CHECK(a_readers == 2); // A is used by B and C
-    STATIC_CHECK(b_readers == 1); // B is used by D
-    STATIC_CHECK(c_readers == 1); // C is used by D
-    STATIC_CHECK(d_readers == 0); // D is not used by anyone
-}
-
-////////////////////////////////////////////////////////////
 // EDGE CASES
 
 TEST_CASE("Single node graph", "[graph][edge_case]")
@@ -295,7 +269,7 @@ TEST_CASE("Single node graph", "[graph][edge_case]")
     {
         return value;
     };
-    auto result = visit_flow(identity, graph);
+    auto result = visit_fold(identity, graph);
 
     CHECK(result == 42);
 }
@@ -336,10 +310,6 @@ TEST_CASE("Complex graph with shared dependencies", "[graph][complex]")
 
     // Graph should contain all 6 nodes
     STATIC_CHECK(graph.size() == 6);
-
-    // Shared node should be referenced twice
-    constexpr auto shared_readers = count_readers_for_node(shared.id, output);
-    STATIC_CHECK(shared_readers == 2);
 }
 
 ////////////////////////////////////////////////////////////
@@ -368,7 +338,7 @@ TEST_CASE("Graph visitor patterns", "[graph][patterns]")
             }
         };
 
-        auto result = visit_flow(accumulator, graph);
+        auto result = visit_fold(accumulator, graph);
         CHECK(result == 1); // 0 + (0 + (0 + 1))
     }
 
@@ -397,7 +367,7 @@ TEST_CASE("Graph visitor patterns", "[graph][patterns]")
             }
         };
 
-        auto result = visit_flow(multiplier, graph);
+        auto result = visit_fold(multiplier, graph);
         CHECK(result == 23 * 25); // left * right where left = 5 + (10*2), right = 3 + (10*2)
     }
 }

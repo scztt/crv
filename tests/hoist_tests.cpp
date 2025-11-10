@@ -19,7 +19,7 @@ using namespace phs;
 TEST_CASE("Hoist Test from graph_processing.hpp", "[hoist][integration]")
 {
     // Move the original hoist_test here and convert to proper test
-    const auto test_hoist = [](const int r, const int c)
+    const auto test_hoist = [](const u32 r, const u32 c)
     {
         const auto v             = properties<props::rows, props::cols>::make(r, c);
         constexpr auto row_hoist = hoist::values<props::rows, 1, 2, 3, 4, 5, 6, 7, 8>{};

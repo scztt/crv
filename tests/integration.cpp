@@ -48,7 +48,7 @@ TEST_CASE("SIMD Graph Integration", "[integration][simd][graph]")
             }
         };
 
-        auto result = visit_flow(simd_visitor, graph);
+        auto result = visit_fold(simd_visitor, graph);
         CHECK(result == 3.0f); // simd_data(0,0) + simd_data(0,1) = 1.0 + 2.0
     }
 }
@@ -74,7 +74,8 @@ TEST_CASE("Meta-Iterator Graph Integration", "[integration][meta_iterator][graph
         for (size_t i = 0; i < 60; i += 4)
         {
             // Load 4 samples using SIMD
-            auto block = block_memory<float>::make(audio_buffer.data() + i, cv<0>, cv<4>, cv<4>, cv<4>, cv<1>).load_simd<1, 4>(cv<0>, cv<0>);
+            auto block =
+                block_memory<float>::make(audio_buffer.data() + i, cv<0>, cv<4>, cv<4>, cv<4>, cv<1>).load_simd<1, 4>(cv<0>, cv<0>);
 
             // Process through graph
             auto audio_processor = [&block](auto value, auto... inputs) -> float
@@ -97,7 +98,7 @@ TEST_CASE("Meta-Iterator Graph Integration", "[integration][meta_iterator][graph
                 }
             };
 
-            auto chunk_result = visit_flow(audio_processor, processing_graph);
+            auto chunk_result = visit_fold(audio_processor, processing_graph);
             processed_sum += chunk_result;
         }
 
@@ -125,7 +126,8 @@ TEST_CASE("Complex Graph with SIMD Operations", "[integration][complex]")
         // Process in 8-element SIMD blocks
         for (size_t offset = 0; offset < 24; offset += 8)
         {
-            auto block = block_memory<float>::make(input_data.data() + offset, cv<0>, cv<8>, cv<8>, cv<8>, cv<1>).load_simd<1, 8>(cv<0>, cv<0>);
+            auto block =
+                block_memory<float>::make(input_data.data() + offset, cv<0>, cv<8>, cv<8>, cv<8>, cv<1>).load_simd<1, 8>(cv<0>, cv<0>);
 
             // Vectorized graph processor
             auto vector_processor = [&block](auto value, auto... inputs) -> float
@@ -159,7 +161,7 @@ TEST_CASE("Complex Graph with SIMD Operations", "[integration][complex]")
                 }
             };
 
-            auto block_result = visit_flow(vector_processor, diamond_graph);
+            auto block_result = visit_fold(vector_processor, diamond_graph);
             total_result += block_result;
         }
 

@@ -58,7 +58,7 @@ inline constexpr bool dependent_false = false;
 // 1) Exactly invocable with these Args -> call
 template <class T, class... Args>
     requires std::invocable<T&&, Args&&...>
-decltype(auto) call_or_forward(T&& t, Args&&... args)
+auto call_or_forward(T&& t, Args&&... args) -> decltype(auto)
 {
     return std::invoke(std::forward<T>(t), std::forward<Args>(args)...);
 }
@@ -66,7 +66,7 @@ decltype(auto) call_or_forward(T&& t, Args&&... args)
 // 2) Not invocable with these Args, but callable at this arity somehow -> hard error
 template <class T, class... Args>
     requires(!std::invocable<T &&, Args && ...> && detail::callable_at_arity<std::remove_cvref_t<T>, sizeof...(Args)>())
-decltype(auto) call_or_forward(T&&, Args&&...)
+auto call_or_forward(T&&, Args&&...) -> decltype(auto)
 {
     static_assert(
         detail::dependent_false<T>,
@@ -79,7 +79,7 @@ decltype(auto) call_or_forward(T&&, Args&&...)
 // 3) Not callable at this arity at all -> just forward the value
 template <class T, class... Args>
     requires(!detail::callable_at_arity<std::remove_cvref_t<T>, sizeof...(Args)>())
-decltype(auto) call_or_forward(T&& t, Args&&...)
+auto call_or_forward(T&& t, Args&&...) -> decltype(auto)
 {
     return std::forward<T>(t);
 }

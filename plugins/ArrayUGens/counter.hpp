@@ -29,7 +29,7 @@ struct counter
 };
 
 template <typename T, auto Id = int{}>
-consteval u64 unique_id()
+consteval auto unique_id() -> u64
 {
     if constexpr (counter<Id>::exists(Id))
     {
@@ -40,5 +40,7 @@ consteval u64 unique_id()
         return Id;
     }
 }
+
+using uid = decltype(unique_id<void>());
 
 } // namespace phs

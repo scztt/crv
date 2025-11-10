@@ -3,6 +3,10 @@
 namespace phs
 {
 
+struct empty_mixin
+{
+};
+
 template <template <typename...> typename Mixin>
 struct mixin_option
 {
@@ -21,10 +25,9 @@ struct mixin_option
 template <template <typename...> typename Mixin>
 constexpr auto mixin_option_v = mixin_option<Mixin>{};
 
-template <typename... Bases>
-struct no_mixin_class : Bases...
+template <typename...>
+struct no_mixin_class
 {
-    using Bases::Bases...;
 };
 constexpr auto no_mixin = mixin_option_v<no_mixin_class>;
 
@@ -64,5 +67,56 @@ struct chain_mixins_impl<std::tuple<First, Remaining...>>
 
 template <typename Tuple>
 using chain_mixins = chain_mixins_impl<Tuple>::type;
+
+template <typename derived_t>
+struct get_derived
+{
+    constexpr auto derived()
+    {
+        return static_cast<derived_t&>(*this);
+    }
+
+    constexpr auto derived() const
+    {
+        return static_cast<derived_t const&>(*this);
+    }
+};
+
+// Base mixin that provides derived() casting - inherit from this to eliminate boilerplate
+template <typename derived_t>
+struct base_mixin
+{
+    constexpr auto derived()
+    {
+        return static_cast<derived_t&>(*this);
+    }
+
+    constexpr auto derived() const
+    {
+        return static_cast<derived_t const&>(*this);
+    }
+};
+
+// Primary mixin_all for variadic template parameters
+template <template <typename> typename... mixins_t>
+struct mixin_all
+{
+    template <typename derived_t>
+    struct mixin : mixins_t<derived_t>...
+    {
+    };
+};
+
+template <typename tuple_t>
+struct mixin_all_tuple;
+
+template <template <typename> typename... mixins_t>
+struct mixin_all_tuple<std::tuple<mixin_option<mixins_t>...>>
+{
+    template <typename derived_t>
+    struct mixin : mixins_t<derived_t>...
+    {
+    };
+};
 
 } // namespace phs

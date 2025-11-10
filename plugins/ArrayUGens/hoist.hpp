@@ -23,46 +23,48 @@ struct no_hoist
 };
 
 // Base: empty set of Vs -> unreachable (no match).
-template <template <auto> typename F, class V, class... Args>
-constexpr auto hoist_base_noswitch(V /*value*/, Args&&... /*args*/)
+template <template <auto> typename func_t, class value_t, class... args_t>
+constexpr auto hoist_base_noswitch(value_t /*value*/, args_t&&... /*args*/)
 {
     HOIST_UNREACHABLE();
-    if constexpr (!std::is_void_v<decltype(F<0>{}(std::declval<Args>()...))>)
+    if constexpr (!std::is_void_v<decltype(func_t<0>{}(std::declval<args_t>()...))>)
     {
-        using R = decltype(F<0>{}(std::declval<Args>()...));
+        using R = decltype(func_t<0>{}(std::declval<args_t>()...));
         return R{}; // never executed
     }
 }
 
 // Step: check head, else recurse on tail.
-template <template <auto> typename F, auto Head, auto... Tail, class V, class... Args>
-constexpr auto hoist_base_noswitch(V value, Args&&... args)
+template <template <auto> typename func_t, auto hoist_value, auto... remaining_values, class runtime_value_t, class... args_t>
+constexpr auto hoist_base_noswitch(runtime_value_t value, args_t&&... args)
 {
-    if (value == Head)
+    if (value == hoist_value)
     {
-        if constexpr (std::is_void_v<decltype(F<Head>{}(std::forward<Args>(args)...))>)
+        if constexpr (std::is_void_v<decltype(func_t<hoist_value>{}(std::forward<args_t>(args)...))>)
         {
-            F<Head>{}(std::forward<Args>(args)...);
+            func_t<hoist_value>{}(std::forward<args_t>(args)...);
         }
         else
         {
-            return F<Head>{}(std::forward<Args>(args)...);
+            return func_t<hoist_value>{}(std::forward<args_t>(args)...);
         }
     }
     else
     {
-        if constexpr (sizeof...(Tail) == 0)
+        if constexpr (sizeof...(remaining_values) == 0)
         {
-            HOIST_UNREACHABLE();
-            if constexpr (!std::is_void_v<decltype(F<Head>{}(std::declval<Args>()...))>)
+            if constexpr (std::is_void_v<decltype(func_t<hoist_value>{}(std::forward<args_t>(args)...))>)
             {
-                using R = decltype(F<Head>{}(std::declval<Args>()...));
-                return R{}; // never executed
+                func_t<no_hoist{}>{}(std::forward<args_t>(args)...);
+            }
+            else
+            {
+                return func_t<no_hoist{}>{}(std::forward<args_t>(args)...);
             }
         }
         else
         {
-            return hoist_base_noswitch<F, Tail...>(value, std::forward<Args>(args)...);
+            return hoist_base_noswitch<func_t, remaining_values...>(value, std::forward<args_t>(args)...);
         }
     }
 }
@@ -389,10 +391,39 @@ constexpr auto hoisted_range(auto const& function, auto const& range, auto const
                 {
                     return hoisted_range(function, ranges...)(new_properties);
                 },
-                properties,
-                range);
+                properties, range);
         };
     }
+}
+
+template <u32 limit = 16, u32 matching = 0>
+constexpr auto integer_hoist_impl(u32 index, auto&& func)
+{
+    if (index == matching)
+    {
+        return fwd(func).template operator()<matching>();
+    }
+
+    if constexpr (matching + 1 < limit)
+    {
+        return integer_hoist_impl<limit, matching + 1>(index, fwd(func));
+    }
+    else
+    {
+        assert(false && "Value not in hoist range");
+        HOIST_UNREACHABLE();
+    }
+}
+
+template <u32 limit = 16>
+constexpr auto integer_hoist(u32 index, auto&& func)
+{
+    // SUBTLE: cv values returned by this are actually different types, so we hit "different return type" problems.
+    // To avoid that, we use apply_values to unwrap / rewrap.
+    return apply_values<[](auto idx, auto&& f)
+                        {
+                            return integer_hoist_impl<limit>(idx, f);
+                        }>(index, fwd(func));
 }
 
 } // namespace phs::hoist

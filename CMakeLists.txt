@@ -114,6 +114,9 @@ target_compile_features(ArrayUGens INTERFACE cxx_std_26)
 target_compile_definitions(ArrayUGens INTERFACE _LIBCPP_ENABLE_EXPERIMENTAL)
 target_compile_options(ArrayUGens INTERFACE ${WARNING_FLAGS})
 
+# Set up prefix header
+target_precompile_headers(ArrayUGens INTERFACE plugins/ArrayUGens/prefix.hpp)
+
 # Debug configuration
 if(CMAKE_BUILD_TYPE MATCHES "Debug")
     target_compile_options(ArrayUGens INTERFACE -g -O0 -fno-omit-frame-pointer)
@@ -134,7 +137,11 @@ add_executable(tests
     tests/simple_memory_test.cpp
     tests/iterated_graph_processing.cpp
     tests/memory_access_tests.cpp
+    # tests/additive_synth.cpp
+    tests/util/property_definitions.cpp
     tests/meta_iterators.cpp
+    tests/simple_stateful_test.cpp
+    tests/stateful_graph_test.cpp
     tests/simd/block_functions.cpp
     tests/simd/vector_functions.cpp
     tests/simd/block_operators.cpp
@@ -149,12 +156,16 @@ target_link_libraries(tests
     Catch2::Catch2WithMain
 )
 
+# Set up prefix header for tests 
+target_precompile_headers(tests PRIVATE plugins/ArrayUGens/prefix.hpp)
+
 ####################################################################################################
 
 ####################################################################################################
 ## talk_examples
 add_executable(talk_examples
     plugins/ArrayUGens/talk_examples.cpp
+    plugins/ArrayUGens/talk_examples/compile_time_values_1.cpp
 )
 
 target_link_libraries(talk_examples 

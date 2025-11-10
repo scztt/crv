@@ -92,12 +92,18 @@ struct memory_mixin
     static constexpr auto size_of       = cv<sizeof(T)>;
     static constexpr auto alignment_max = cv<alignof(simd::vector<T, 16>)>;
 
-    template <typename... bases_t>
-    struct mixin : bases_t...[0]
+    template <typename derived_t>
+    struct mixin
     {
-        using base = bases_t...[0];
+        constexpr auto derived()
+        {
+            return static_cast<derived_t*>(this);
+        }
 
-        using base::base;
+        constexpr auto derived() const
+        {
+            return static_cast<derived_t const*>(this);
+        }
 
         template <size_t N>
         constexpr auto is_aligned() const
@@ -108,49 +114,56 @@ struct memory_mixin
         template <size_t N>
         [[nodiscard]] constexpr auto is_aligned(auto offset) const
         {
-            return util::template is_aligned<N>(*this, offset);
+            return util::template is_aligned<N>(*derived(), offset);
         }
 
         constexpr auto new_alignment(auto offset) const
         {
-            return util::new_alignment(*this, offset);
+            return util::new_alignment(*derived(), offset);
         }
 
         [[nodiscard]] constexpr auto increment(auto offset) const
         {
-            return util::increment(*this, offset);
+            return util::increment(*derived(), offset);
         }
 
         constexpr auto next(auto steps) const
         {
-            return util::next(*this, steps);
+            return util::next(*derived(), steps);
         }
 
         template <size_t N>
         auto load_simd(auto index) const -> simd::vector<value_type, N>
         {
-            return util::template load_simd<N>(*this, index);
+            return util::template load_simd<N>(*derived(), index);
         }
 
         auto load_scalar(auto index) const -> value_type
         {
-            return util::load_scalar(*this, index);
+            return util::load_scalar(*derived(), index);
         }
     };
 
-    template <typename... Bases>
-    struct bounded_mixin : mixin<Bases...>
+    template <typename derived_t>
+    struct bounded_mixin
     {
-        using mixin<Bases...>::mixin;
+        constexpr auto derived()
+        {
+            return static_cast<derived_t*>(this);
+        }
+        constexpr auto derived() const
+        {
+            return static_cast<derived_t const*>(this);
+        }
 
         [[nodiscard]] constexpr auto slice(auto offset, auto length) const
         {
-            tagged_value_assert(offset + length <= this->prop(props::length), "Slice out of bounds in memory view");
+            tagged_value_assert(offset + length <= derived()->prop(props::length), "Slice out of bounds in memory view");
 
-            const auto new_ptr       = this->prop(props::data_ptr<T>) + offset;
-            const auto new_alignment = this->prop(props::alignment) + ((offset * size_of) % alignment_max);
+            const auto new_ptr       = derived()->prop(props::data_ptr<T>) + offset;
+            const auto new_alignment = derived()->prop(props::alignment) + ((offset * size_of) % alignment_max);
 
-            return Bases...[0] ::properties_base_t::make(new_ptr, new_alignment, length);
+            return derived_t::properties_base_t::make(new_ptr, new_alignment, length);
         }
 
         constexpr auto operator[](auto begin, auto end) const
@@ -159,38 +172,45 @@ struct memory_mixin
         }
     };
 
-    template <typename... bases_t>
-    struct block_memory : mixin<bases_t...>
+    template <typename derived_t>
+    struct block_memory
     {
-        using mixin<bases_t...>::mixin;
+        constexpr auto derived()
+        {
+            return static_cast<derived_t*>(this);
+        }
+        constexpr auto derived() const
+        {
+            return static_cast<derived_t const*>(this);
+        }
 
         [[nodiscard]] constexpr auto block_size() const
         {
-            return this->prop(props::rows) * this->prop(props::cols);
+            return derived()->prop(props::rows) * derived()->prop(props::cols);
         }
 
         constexpr auto pointer_offset(auto row_offset, auto col_offset) const
         {
             // @TODO re-enable bounds checks
-            // tagged_value_assert(row_offset < this->prop(props::rows), "Row offset out of bounds in block memory view");
-            // tagged_value_assert(col_offset < this->prop(props::cols), "Column offset out of bounds in block memory view");
+            // tagged_value_assert(row_offset < derived()->prop(props::rows), "Row offset out of bounds in block memory view");
+            // tagged_value_assert(col_offset < derived()->prop(props::cols), "Column offset out of bounds in block memory view");
 
-            return row_offset * this->prop(props::row_stride) + col_offset * this->prop(props::col_stride);
+            return row_offset * derived()->prop(props::row_stride) + col_offset * derived()->prop(props::col_stride);
         }
 
         constexpr auto slice(auto row_offset, auto col_offset, auto rows, auto cols) const
         {
-            tagged_value_assert(row_offset + rows <= this->prop(props::rows), "Row slice out of bounds in block memory view");
-            tagged_value_assert(col_offset + cols <= this->prop(props::cols), "Column slice out of bounds in block memory view");
+            tagged_value_assert(row_offset + rows <= derived()->prop(props::rows), "Row slice out of bounds in block memory view");
+            tagged_value_assert(col_offset + cols <= derived()->prop(props::cols), "Column slice out of bounds in block memory view");
 
-            const auto memory_increment = this->pointer_offset(row_offset, col_offset);
-            const auto new_ptr          = this->prop(props::data_ptr<T>) + memory_increment;
-            const auto new_alignment    = this->prop(props::alignment) + ((memory_increment * size_of) % alignment_max);
+            const auto memory_increment = derived()->pointer_offset(row_offset, col_offset);
+            const auto new_ptr          = derived()->prop(props::data_ptr<T>) + memory_increment;
+            const auto new_alignment    = derived()->prop(props::alignment) + ((memory_increment * size_of) % alignment_max);
 
-            return bases_t...[0] ::properties_base_t::make(new_ptr, new_alignment, this->prop(props::alignment), rows, cols, this->prop(props::row_stride), this->prop(props::col_stride));
+            return derived_t::properties_base_t::make(new_ptr, new_alignment, derived()->prop(props::alignment), rows, cols, derived()->prop(props::row_stride), derived()->prop(props::col_stride));
         }
 
-        constexpr auto operator[](auto row, auto col) const
+        constexpr auto at(auto row, auto col) const
         {
             if constexpr (is_row_span<decltype(row)> || is_col_span<decltype(col)>)
             {
@@ -199,22 +219,27 @@ struct memory_mixin
             else if constexpr (simd::is_block<decltype(unwrap_value(row))> || simd::is_block<decltype(unwrap_value(col))>)
             {
                 // @TODO dont unwrap?
-                const auto offset = unwrap_value(this->pointer_offset(row, col));
-                auto values       = simd::gather_load<offset.size()>((T const*)this->prop(props::data_ptr<T>), offset.raw());
+                const auto offset = unwrap_value(derived()->pointer_offset(row, col));
+                auto values       = simd::gather_load<offset.size()>((T const*)derived()->prop(props::data_ptr<T>), offset.raw());
 
                 using result_t = simd::block<value_type, offset.rows, offset.cols, offset.storage_axis>;
                 return result_t{ values };
             }
             else
             {
-                auto new_ptr = this->prop(props::data_ptr<T>) + this->pointer_offset(row, col);
+                auto new_ptr = derived()->prop(props::data_ptr<T>) + derived()->pointer_offset(row, col);
                 return *new_ptr;
             }
         }
 
+        constexpr auto operator[](auto row, auto col) const
+        {
+            return at(row, col);
+        }
+
         constexpr auto load_scalar(auto row_offset, auto col_offset) const
         {
-            return this->operator[](row_offset, col_offset);
+            return at(row_offset, col_offset);
         }
 
         // Utility function to handle SIMD loading with different strides
@@ -289,11 +314,11 @@ struct memory_mixin
             constexpr auto row_is_power_of_2 = (rows & (rows - 1)) == 0;
             constexpr auto col_is_power_of_2 = (cols & (cols - 1)) == 0;
             static_assert(row_is_power_of_2 && col_is_power_of_2, "Rows and Cols must be powers of two for SIMD loading");
-            tagged_value_assert(row_offset + rows <= this->prop(props::rows), "Row slice out of bounds in block memory view");
-            tagged_value_assert(col_offset + cols <= this->prop(props::cols), "Column slice out of bounds in block memory view");
+            tagged_value_assert(row_offset + rows <= derived()->prop(props::rows), "Row slice out of bounds in block memory view");
+            tagged_value_assert(col_offset + cols <= derived()->prop(props::cols), "Column slice out of bounds in block memory view");
 
-            const auto row_stride = this->prop(props::row_stride);
-            const auto col_stride = this->prop(props::col_stride);
+            const auto row_stride = derived()->prop(props::row_stride);
+            const auto col_stride = derived()->prop(props::col_stride);
 
             // Check for broadcast cases
             const bool row_broadcast = row_stride == 0;
@@ -302,8 +327,8 @@ struct memory_mixin
             if (row_broadcast && col_broadcast)
             {
                 // Both axes broadcast: fill entire block with single scalar
-                const auto memory_increment = this->pointer_offset(row_offset, col_offset);
-                const auto new_ptr          = this->prop(props::data_ptr<T>) + memory_increment;
+                const auto memory_increment = derived()->pointer_offset(row_offset, col_offset);
+                const auto new_ptr          = derived()->prop(props::data_ptr<T>) + memory_increment;
                 const auto scalar_value     = *new_ptr.get();
 
                 return result_t(simd::vector_filled<total_values>(scalar_value));
@@ -316,8 +341,8 @@ struct memory_mixin
                 for (size_t c = 0; c < cols; ++c)
                 {
                     const auto col_offset_val   = col_offset + c;
-                    const auto memory_increment = this->pointer_offset(row_offset, col_offset_val);
-                    const auto ptr              = this->prop(props::data_ptr<T>) + memory_increment;
+                    const auto memory_increment = derived()->pointer_offset(row_offset, col_offset_val);
+                    const auto ptr              = derived()->prop(props::data_ptr<T>) + memory_increment;
                     const T value               = *ptr;
 
                     // Replicate this value for all rows in this column
@@ -338,8 +363,8 @@ struct memory_mixin
                     for (size_t r = 0; r < rows; ++r)
                     {
                         const auto row_offset_val   = row_offset + r;
-                        const auto memory_increment = this->pointer_offset(row_offset_val, col_offset);
-                        const auto ptr              = this->prop(props::data_ptr<T>) + memory_increment;
+                        const auto memory_increment = derived()->pointer_offset(row_offset_val, col_offset);
+                        const auto ptr              = derived()->prop(props::data_ptr<T>) + memory_increment;
                         broadcasted[c * rows + r]   = *ptr;
                     }
                 }
@@ -348,8 +373,8 @@ struct memory_mixin
             else if ((row_broadcast && rows == 1) || (col_broadcast && cols == 1))
             {
                 // Single dimension broadcast: repeat single element across all positions
-                const auto memory_increment = this->pointer_offset(row_offset, col_offset);
-                const auto new_ptr          = this->prop(props::data_ptr<T>) + memory_increment;
+                const auto memory_increment = derived()->pointer_offset(row_offset, col_offset);
+                const auto new_ptr          = derived()->prop(props::data_ptr<T>) + memory_increment;
                 const auto scalar_value     = *new_ptr.get();
                 return result_t(simd::vector_filled<total_values>(scalar_value));
             }
@@ -357,21 +382,21 @@ struct memory_mixin
             // Handle 1D cases (row or column vectors) with strided loading
             if constexpr (rows == 1 || cols == 1)
             {
-                const auto memory_increment = this->pointer_offset(row_offset, col_offset);
-                const auto new_ptr          = this->prop(props::data_ptr<T>) + memory_increment;
+                const auto memory_increment = derived()->pointer_offset(row_offset, col_offset);
+                const auto new_ptr          = derived()->prop(props::data_ptr<T>) + memory_increment;
 
-                const auto new_alignment         = this->prop(props::alignment) + (memory_increment * size_of);
+                const auto new_alignment         = derived()->prop(props::alignment) + (memory_increment * size_of);
                 const auto new_alignment_wrapped = new_alignment % cv<alignof(result_t)>;
                 const auto is_aligned            = new_alignment_wrapped == cv<0>;
 
                 // Choose stride based on layout direction
                 if constexpr (cols > 1)
                 {
-                    return result_t(load_simd_with_stride<simd::vector<value_type, total_values>, total_values>(new_ptr, is_aligned, this->prop(props::col_stride)));
+                    return result_t(load_simd_with_stride<simd::vector<value_type, total_values>, total_values>(new_ptr, is_aligned, derived()->prop(props::col_stride)));
                 }
                 else
                 {
-                    return result_t(load_simd_with_stride<simd::vector<value_type, total_values>, total_values>(new_ptr, is_aligned, this->prop(props::row_stride)));
+                    return result_t(load_simd_with_stride<simd::vector<value_type, total_values>, total_values>(new_ptr, is_aligned, derived()->prop(props::row_stride)));
                 }
             }
             else
@@ -385,8 +410,8 @@ struct memory_mixin
                 {
                     for (size_t r = 0; r < rows; ++r)
                     {
-                        const auto memory_increment = this->pointer_offset(row_offset + r, col_offset + c);
-                        const auto ptr              = this->prop(props::data_ptr<T>) + memory_increment;
+                        const auto memory_increment = derived()->pointer_offset(row_offset + r, col_offset + c);
+                        const auto ptr              = derived()->prop(props::data_ptr<T>) + memory_increment;
                         result_vec[c * rows + r]    = *ptr;
                     }
                 }
@@ -396,19 +421,25 @@ struct memory_mixin
         }
     };
 
-    template <typename... bases_t>
-    struct properties_block_memory : mixin<bases_t...>
+    template <typename derived_t>
+    struct properties_block_memory
     {
-        using properties_spec = value_type::properties_base;
+        constexpr auto derived()
+        {
+            return static_cast<derived_t*>(this);
+        }
 
-        // static constexpr auto property_row_counts =
+        constexpr auto derived() const
+        {
+            return static_cast<derived_t const*>(this);
+        }
 
         constexpr auto pointer_offset(auto row_offset, auto col_offset) const
         {
-            tagged_value_assert(row_offset < this->prop(props::rows), "Row offset out of bounds in block memory view");
-            tagged_value_assert(col_offset < this->prop(props::cols), "Column offset out of bounds in block memory view");
+            tagged_value_assert(row_offset < derived()->prop(props::rows), "Row offset out of bounds in block memory view");
+            tagged_value_assert(col_offset < derived()->prop(props::cols), "Column offset out of bounds in block memory view");
 
-            return row_offset * this->prop(props::row_stride) + col_offset * this->prop(props::col_stride);
+            return row_offset * derived()->prop(props::row_stride) + col_offset * derived()->prop(props::col_stride);
         }
     };
 

@@ -20,7 +20,7 @@ TEST_CASE("Memory Layout Mixin Basic Construction", "[memory][mixin]")
 
     SECTION("Row-major 1x1 blocks")
     {
-        auto layout = memory_layout<float>::make(10, 8, 8, 6, 1, 1, 8, 10, axis::row);
+        auto layout = memory_layout<float>::make(10u, 8u, 8u, 6u, 1u, 1u, 8u, 10u, axis::row);
 
         // Test basic properties
         CHECK(layout.prop(props::total_rows) == 10);
@@ -31,7 +31,7 @@ TEST_CASE("Memory Layout Mixin Basic Construction", "[memory][mixin]")
 
     SECTION("Column-major 2x4 blocks")
     {
-        auto layout = memory_layout<float>::make(16, 16, 12, 12, 2, 4, 4, 8, axis::col);
+        auto layout = memory_layout<float>::make(16u, 16u, 12u, 12u, 2u, 4u, 4u, 8u, axis::col);
 
         CHECK(layout.prop(props::block_rows) == 2);
         CHECK(layout.prop(props::block_cols) == 4);
@@ -51,7 +51,7 @@ TEST_CASE("Memory Layout Scalar Access", "[memory][scalar]")
 
     SECTION("Row-major 1x1 blocks scalar access")
     {
-        auto layout = memory_layout<float>::make(10, 8, 8, 6, 1, 1, 8, 10, axis::row);
+        auto layout = memory_layout<float>::make(10u, 8u, 8u, 6u, 1u, 1u, 8u, 10u, axis::row);
 
         // Test corner cases - should be simple linear access for 1x1 blocks
         float* ptr_00 = layout(memory.data(), 0, 0);
@@ -69,7 +69,8 @@ TEST_CASE("Memory Layout Scalar Access", "[memory][scalar]")
 
     SECTION("Column-major 1x1 blocks scalar access")
     {
-        auto layout = memory_layout<float>::make(8, 10, 6, 8, 1, 1, 10, 8, axis::col);
+        size_t asdf = 10;
+        auto layout = memory_layout<float>::make(8u, 10u, 6u, 8u, 1u, 1u, 10u, 8u, axis::col);
 
         // Test corner cases
         float* ptr_00 = layout(memory.data(), 0, 0);

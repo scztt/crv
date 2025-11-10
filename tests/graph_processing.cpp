@@ -42,7 +42,9 @@ struct SIMDBlockMatcher : Catch::Matchers::MatcherBase<simd::block<T, Rows, Cols
     simd::block<T, Rows, Cols, Layout> expected;
     T tolerance;
 
-    SIMDBlockMatcher(const simd::block<T, Rows, Cols, Layout>& exp, T tol = T(1e-6)) : expected(exp), tolerance(tol)
+    SIMDBlockMatcher(const simd::block<T, Rows, Cols, Layout>& exp, T tol = T(1e-6))
+        : expected(exp),
+          tolerance(tol)
     {
     }
 
@@ -84,7 +86,8 @@ struct StringMaker<simd::block<T, Rows, Cols, Layout>>
     static std::string convert(const simd::block<T, Rows, Cols, Layout>& block)
     {
         std::ostringstream oss;
-        oss << "simd::block<" << typeid(T).name() << ", " << Rows << ", " << Cols << ", " << (Layout == axis::row ? "row" : "col") << "> { ";
+        oss << "simd::block<" << typeid(T).name() << ", " << Rows << ", " << Cols << ", " << (Layout == axis::row ? "row" : "col")
+            << "> { ";
         for (size_t r = 0; r < Rows; ++r)
         {
             oss << "{ ";
@@ -158,11 +161,12 @@ TEST_CASE("Graph with block_memory SIMD inputs", "[graph_processing][simd]")
 
         constexpr auto graph = make_graph(new_cursor);
 
-        auto inputs = properties<inputs::audio_in_1, inputs::audio_in_2, inputs::multiplier>::make(std::move(memory_1), std::move(memory_2), multiplier);
+        auto inputs = properties<inputs::audio_in_1, inputs::audio_in_2, inputs::multiplier>::make(
+            std::move(memory_1), std::move(memory_2), multiplier);
 
         auto process_graph_simd = [&](size_t row_offset, size_t col_offset)
         {
-            return visit_flow(make_visitor(inputs, row_offset, col_offset), with_shape<simd_rows, simd_cols>(graph));
+            return visit_fold(make_visitor(inputs, row_offset, col_offset), with_options<simd_rows, simd_cols>(graph));
         };
 
         SECTION("Row 0, Column 0")
@@ -192,11 +196,12 @@ TEST_CASE("Graph with block_memory SIMD inputs", "[graph_processing][simd]")
 
         constexpr auto graph = make_graph(final_output);
 
-        auto inputs = properties<inputs::audio_in_1, inputs::audio_in_2, inputs::multiplier>::make(std::move(memory_1), std::move(memory_2), multiplier);
+        auto inputs = properties<inputs::audio_in_1, inputs::audio_in_2, inputs::multiplier>::make(
+            std::move(memory_1), std::move(memory_2), multiplier);
 
         auto process_graph_simd = [&](size_t row_offset, size_t col_offset)
         {
-            return visit_flow(make_visitor(inputs, row_offset, col_offset), with_shape<simd_rows, simd_cols>(graph));
+            return visit_fold(make_visitor(inputs, row_offset, col_offset), with_options<simd_rows, simd_cols>(graph));
         };
 
         SECTION("Row 0, Column 0")
@@ -235,12 +240,16 @@ TEST_CASE("Interpolation")
         constexpr auto scale = n::input(inputs::scale);
 
         // Create blocks of row and column indices using the utility functions - FIXED: both as row vectors with correct dimensions
-        constexpr auto row_indices = n::steps<double, axis::col>(n::property(cursor, props::row_offset) * n::property(scale, props::rows_f), cv<0>, n::property(cursor, props::cols));
-        constexpr auto col_indices = n::steps<double, axis::col>(n::property(cursor, props::col_offset) * n::property(scale, props::cols_f), n::property(scale, props::cols_f), n::property(cursor, props::cols));
+        constexpr auto row_indices = n::steps<double, axis::col>(
+            n::property(cursor, props::row_offset) * n::property(scale, props::rows_f), cv<0>, n::property(cursor, props::cols));
+        constexpr auto col_indices = n::steps<double, axis::col>(
+            n::property(cursor, props::col_offset) * n::property(scale, props::cols_f), n::property(scale, props::cols_f),
+            n::property(cursor, props::cols));
 
         // Function 1: Convert floating point positions to integer indices and fractions
-        constexpr auto interpolation                                                                                      = n::compute_interpolation_indices(row_indices, col_indices);
-        const auto [corrected_row_idx_block, corrected_col_idx_block, corrected_row_frac_block, corrected_col_frac_block] = n::decompose<4>(interpolation);
+        constexpr auto interpolation = n::compute_interpolation_indices(row_indices, col_indices);
+        const auto [corrected_row_idx_block, corrected_col_idx_block, corrected_row_frac_block, corrected_col_frac_block] =
+            n::decompose<4>(interpolation);
 
         // Load all the values we need using the computed indices
         constexpr auto values = n::load_n(n::input(inputs::audio_in_1), corrected_row_idx_block, corrected_col_idx_block);
@@ -252,7 +261,7 @@ TEST_CASE("Interpolation")
 
         auto process_graph_simd = [&](auto const& inputs, size_t row_offset, size_t col_offset)
         {
-            return visit_flow(make_visitor(inputs, row_offset, col_offset), with_shape<simd_rows, simd_cols>(graph));
+            return visit_fold(make_visitor(inputs, row_offset, col_offset), with_options<simd_rows, simd_cols>(graph));
         };
 
         SECTION("test n::steps output")
@@ -266,42 +275,50 @@ TEST_CASE("Interpolation")
             constexpr auto col_graph        = make_graph(col_indices_node);
             auto col_process                = [&](auto const& inputs, size_t row_offset, size_t col_offset)
             {
-                return visit_flow(make_visitor(inputs, row_offset, col_offset), with_shape<simd_rows, simd_cols>(col_graph));
+                return visit_fold(make_visitor(inputs, row_offset, col_offset), with_options<simd_rows, simd_cols>(col_graph));
             };
             auto col_result   = unwrap_value(col_process(inputs, 0, 0));
             auto col_expected = block_t{ { 0.0, 1.0, 2.0, 3.0 } };
             CHECK_THAT(col_result, ApproximatelyEquals(col_expected, 1e-8));
 
             // Test 2: n::steps with graph expressions (what the real graph uses)
-            constexpr auto col_indices_real = n::steps<double, axis::col>(n::property(cursor, props::col_offset) * n::property(scale, props::cols_f), n::property(scale, props::cols_f), n::property(cursor, props::cols));
-            constexpr auto real_graph       = make_graph(col_indices_real);
-            auto real_process               = [&](auto const& inputs, size_t row_offset, size_t col_offset)
+            constexpr auto col_indices_real = n::steps<double, axis::col>(
+                n::property(cursor, props::col_offset) * n::property(scale, props::cols_f), n::property(scale, props::cols_f),
+                n::property(cursor, props::cols));
+            constexpr auto real_graph = make_graph(col_indices_real);
+            auto real_process         = [&](auto const& inputs, size_t row_offset, size_t col_offset)
             {
-                return visit_flow(make_visitor(inputs, row_offset, col_offset), with_shape<simd_rows, simd_cols>(real_graph));
+                return visit_fold(make_visitor(inputs, row_offset, col_offset), with_options<simd_rows, simd_cols>(real_graph));
             };
             auto real_result = unwrap_value(real_process(inputs, 0, 0));
             CHECK_THAT(real_result, ApproximatelyEquals(col_expected, 1e-8)); // Should also be [0, 1, 2, 3]
 
             // Debug: Test the actual col_indices from the main graph
             constexpr auto scale            = n::input(inputs::scale);
-            constexpr auto main_col_indices = n::steps<double, axis::col>(n::property(cursor, props::col_offset) * n::property(scale, props::cols_f), n::property(scale, props::cols_f), n::property(cursor, props::cols));
-            constexpr auto main_col_graph   = make_graph(main_col_indices);
-            auto main_col_process           = [&](auto const& inputs, size_t row_offset, size_t col_offset)
+            constexpr auto main_col_indices = n::steps<double, axis::col>(
+                n::property(cursor, props::col_offset) * n::property(scale, props::cols_f), n::property(scale, props::cols_f),
+                n::property(cursor, props::cols));
+            constexpr auto main_col_graph = make_graph(main_col_indices);
+            auto main_col_process         = [&](auto const& inputs, size_t row_offset, size_t col_offset)
             {
-                return visit_flow(make_visitor(inputs, row_offset, col_offset), with_shape<simd_rows, simd_cols>(main_col_graph));
+                return visit_fold(make_visitor(inputs, row_offset, col_offset), with_options<simd_rows, simd_cols>(main_col_graph));
             };
             auto main_col_result = unwrap_value(main_col_process(inputs, 0, 0));
-            std::cout << "Main graph col_indices: [" << main_col_result[0, 0] << ", " << main_col_result[0, 1] << ", " << main_col_result[0, 2] << ", " << main_col_result[0, 3] << "]" << std::endl;
+            std::cout << "Main graph col_indices: [" << main_col_result[0, 0] << ", " << main_col_result[0, 1] << ", "
+                      << main_col_result[0, 2] << ", " << main_col_result[0, 3] << "]" << std::endl;
 
             // Debug: Check what the main graph's row_indices look like
-            constexpr auto main_row_indices = n::steps<double, axis::row>(n::property(cursor, props::row_offset) * n::property(scale, props::rows_f), n::property(scale, props::rows_f), n::property(cursor, props::rows));
-            constexpr auto main_row_graph   = make_graph(main_row_indices);
-            auto main_row_process           = [&](auto const& inputs, size_t row_offset, size_t col_offset)
+            constexpr auto main_row_indices = n::steps<double, axis::row>(
+                n::property(cursor, props::row_offset) * n::property(scale, props::rows_f), n::property(scale, props::rows_f),
+                n::property(cursor, props::rows));
+            constexpr auto main_row_graph = make_graph(main_row_indices);
+            auto main_row_process         = [&](auto const& inputs, size_t row_offset, size_t col_offset)
             {
-                return visit_flow(make_visitor(inputs, row_offset, col_offset), with_shape<simd_rows, simd_cols>(main_row_graph));
+                return visit_fold(make_visitor(inputs, row_offset, col_offset), with_options<simd_rows, simd_cols>(main_row_graph));
             };
             auto main_row_result = unwrap_value(main_row_process(inputs, 0, 0));
-            std::cout << "Main graph row_indices: [" << main_row_result[0, 0] << ", " << main_row_result[1, 0] << ", " << main_row_result[2, 0] << ", " << main_row_result[3, 0] << "]" << std::endl;
+            std::cout << "Main graph row_indices: [" << main_row_result[0, 0] << ", " << main_row_result[1, 0] << ", "
+                      << main_row_result[2, 0] << ", " << main_row_result[3, 0] << "]" << std::endl;
 
             // Debug: Check what the cursor col_offset actually is
             constexpr auto cursor_node      = n::cursor();
@@ -309,64 +326,73 @@ TEST_CASE("Interpolation")
             constexpr auto col_offset_graph = make_graph(col_offset_node);
             auto col_offset_process         = [&](auto const& inputs, size_t row_offset, size_t col_offset)
             {
-                return visit_flow(make_visitor(inputs, row_offset, col_offset), with_shape<simd_rows, simd_cols>(col_offset_graph));
+                return visit_fold(make_visitor(inputs, row_offset, col_offset), with_options<simd_rows, simd_cols>(col_offset_graph));
             };
             auto cursor_col_offset = unwrap_value(col_offset_process(inputs, 0, 0));
             std::cout << "cursor.col_offset when called with (0, 0): " << cursor_col_offset << std::endl;
 
             // Debug: Check what indices the main graph's compute_interpolation_indices actually produces
-            constexpr auto main_interpolation                                                             = n::compute_interpolation_indices(row_indices, col_indices);
-            const auto [main_row_idx_block, main_col_idx_block, main_row_frac_block, main_col_frac_block] = n::decompose<4>(main_interpolation);
-            constexpr auto main_col_indices_graph                                                         = make_graph(main_col_idx_block);
-            auto main_col_indices_process                                                                 = [&](auto const& inputs, size_t row_offset, size_t col_offset)
+            constexpr auto main_interpolation = n::compute_interpolation_indices(row_indices, col_indices);
+            const auto [main_row_idx_block, main_col_idx_block, main_row_frac_block, main_col_frac_block] =
+                n::decompose<4>(main_interpolation);
+            constexpr auto main_col_indices_graph = make_graph(main_col_idx_block);
+            auto main_col_indices_process         = [&](auto const& inputs, size_t row_offset, size_t col_offset)
             {
-                return visit_flow(make_visitor(inputs, row_offset, col_offset), with_shape<simd_rows, simd_cols>(main_col_indices_graph));
+                return visit_fold(make_visitor(inputs, row_offset, col_offset), with_options<simd_rows, simd_cols>(main_col_indices_graph));
             };
             auto main_col_indices_result = unwrap_value(main_col_indices_process(inputs, 0, 0));
             std::cout << "Main graph actual col indices passed to load_n:" << std::endl;
             for (size_t col = 0; col < 4; ++col)
             {
-                std::cout << "Position " << col << " indices [0-3]: " << main_col_indices_result[0, col] << ", " << main_col_indices_result[1, col] << ", " << main_col_indices_result[2, col] << ", " << main_col_indices_result[3, col] << std::endl;
+                std::cout << "Position " << col << " indices [0-3]: " << main_col_indices_result[0, col] << ", "
+                          << main_col_indices_result[1, col] << ", " << main_col_indices_result[2, col] << ", "
+                          << main_col_indices_result[3, col] << std::endl;
             }
 
             // Debug: Check what the ROW indices look like
             constexpr auto main_row_indices_graph = make_graph(main_row_idx_block);
             auto main_row_indices_process         = [&](auto const& inputs, size_t row_offset, size_t col_offset)
             {
-                return visit_flow(make_visitor(inputs, row_offset, col_offset), with_shape<simd_rows, simd_cols>(main_row_indices_graph));
+                return visit_fold(make_visitor(inputs, row_offset, col_offset), with_options<simd_rows, simd_cols>(main_row_indices_graph));
             };
             auto main_row_indices_result = unwrap_value(main_row_indices_process(inputs, 0, 0));
             std::cout << "Main graph actual row indices passed to load_n:" << std::endl;
             for (size_t col = 0; col < 4; ++col)
             {
-                std::cout << "Position " << col << " indices [0-3]: " << main_row_indices_result[0, col] << ", " << main_row_indices_result[1, col] << ", " << main_row_indices_result[2, col] << ", " << main_row_indices_result[3, col] << std::endl;
+                std::cout << "Position " << col << " indices [0-3]: " << main_row_indices_result[0, col] << ", "
+                          << main_row_indices_result[1, col] << ", " << main_row_indices_result[2, col] << ", "
+                          << main_row_indices_result[3, col] << std::endl;
             }
 
             // Debug: Test the load_n step with the CORRECTED indices to see what corner values are being loaded
-            constexpr auto debug_corrected_interpolation                                                      = n::compute_interpolation_indices(row_indices, col_indices);
-            const auto [debug_row_idx_block, debug_col_idx_block, debug_row_frac_block, debug_col_frac_block] = n::decompose<4>(debug_corrected_interpolation);
-            constexpr auto debug_values_node                                                                  = n::load_n(n::input(inputs::audio_in_1), debug_row_idx_block, debug_col_idx_block);
-            constexpr auto debug_values_graph                                                                 = make_graph(debug_values_node);
-            auto debug_values_process                                                                         = [&](auto const& inputs, size_t row_offset, size_t col_offset)
+            constexpr auto debug_corrected_interpolation = n::compute_interpolation_indices(row_indices, col_indices);
+            const auto [debug_row_idx_block, debug_col_idx_block, debug_row_frac_block, debug_col_frac_block] =
+                n::decompose<4>(debug_corrected_interpolation);
+            constexpr auto debug_values_node  = n::load_n(n::input(inputs::audio_in_1), debug_row_idx_block, debug_col_idx_block);
+            constexpr auto debug_values_graph = make_graph(debug_values_node);
+            auto debug_values_process         = [&](auto const& inputs, size_t row_offset, size_t col_offset)
             {
-                return visit_flow(make_visitor(inputs, row_offset, col_offset), with_shape<simd_rows, simd_cols>(debug_values_graph));
+                return visit_fold(make_visitor(inputs, row_offset, col_offset), with_options<simd_rows, simd_cols>(debug_values_graph));
             };
             auto debug_corner_values = unwrap_value(debug_values_process(inputs, 0, 0));
             std::cout << "Corner values loaded by load_n:" << std::endl;
             for (size_t col = 0; col < 4; ++col)
             {
-                std::cout << "Position " << col << " corners [0-3]: " << debug_corner_values[0, col] << ", " << debug_corner_values[1, col] << ", " << debug_corner_values[2, col] << ", " << debug_corner_values[3, col] << std::endl;
+                std::cout << "Position " << col << " corners [0-3]: " << debug_corner_values[0, col] << ", " << debug_corner_values[1, col]
+                          << ", " << debug_corner_values[2, col] << ", " << debug_corner_values[3, col] << std::endl;
             }
 
             // Debug: Test the bilinear_fold step to see what it produces
-            constexpr auto debug_fold_result = n::bilinear_fold<simd_rows, simd_cols>(debug_values_node, debug_row_frac_block, debug_col_frac_block);
-            constexpr auto debug_fold_graph  = make_graph(debug_fold_result);
-            auto debug_fold_process          = [&](auto const& inputs, size_t row_offset, size_t col_offset)
+            constexpr auto debug_fold_result =
+                n::bilinear_fold<simd_rows, simd_cols>(debug_values_node, debug_row_frac_block, debug_col_frac_block);
+            constexpr auto debug_fold_graph = make_graph(debug_fold_result);
+            auto debug_fold_process         = [&](auto const& inputs, size_t row_offset, size_t col_offset)
             {
-                return visit_flow(make_visitor(inputs, row_offset, col_offset), with_shape<simd_rows, simd_cols>(debug_fold_graph));
+                return visit_fold(make_visitor(inputs, row_offset, col_offset), with_options<simd_rows, simd_cols>(debug_fold_graph));
             };
             auto debug_fold_values = unwrap_value(debug_fold_process(inputs, 0, 0));
-            std::cout << "Bilinear fold result: [" << debug_fold_values[0, 0] << ", " << debug_fold_values[0, 1] << ", " << debug_fold_values[0, 2] << ", " << debug_fold_values[0, 3] << "]" << std::endl;
+            std::cout << "Bilinear fold result: [" << debug_fold_values[0, 0] << ", " << debug_fold_values[0, 1] << ", "
+                      << debug_fold_values[0, 2] << ", " << debug_fold_values[0, 3] << "]" << std::endl;
         }
 
         SECTION("unit test iterated_make indices")
@@ -438,7 +464,8 @@ TEST_CASE("Interpolation")
             {
                 auto row_idx = test_row_indices[r, 0];
                 auto col_idx = test_col_indices[r, 0];
-                std::cout << "r=" << r << ", c=0: row_idx=" << row_idx << ", col_idx=" << col_idx << " → should access memory[" << row_idx << "," << col_idx << "]" << std::endl;
+                std::cout << "r=" << r << ", c=0: row_idx=" << row_idx << ", col_idx=" << col_idx << " → should access memory[" << row_idx
+                          << "," << col_idx << "]" << std::endl;
             }
 
             // TODO: Test with actual load_n - need to figure out how to pass simd::block constants to graph
@@ -468,7 +495,7 @@ TEST_CASE("Interpolation")
         auto test_poly = [&](auto graph, double x_val)
         {
             auto inputs = std::make_tuple(x_val);
-            auto result = visit_flow(make_visitor(inputs, 0, 0), graph);
+            auto result = visit_fold(make_visitor(inputs, 0, 0), graph);
             return result;
         };
 
@@ -503,13 +530,13 @@ TEST_CASE("Interpolation")
         constexpr auto quad_graph = make_graph(quad);
 
         // Cubic: f(x) = x^3 - 2x + 1
-        constexpr auto cubic       = n::polynomial(x_input, n::constant<1.0>(), n::constant<0.0>(), n::constant<-2.0>(), n::constant<1.0>());
+        constexpr auto cubic = n::polynomial(x_input, n::constant<1.0>(), n::constant<0.0>(), n::constant<-2.0>(), n::constant<1.0>());
         constexpr auto cubic_graph = make_graph(cubic);
 
         auto test_poly = [&](auto graph, double x_val)
         {
             auto inputs = std::make_tuple(x_val);
-            return visit_flow(make_visitor(inputs, 0, 0), graph);
+            return visit_fold(make_visitor(inputs, 0, 0), graph);
         };
 
         // Test quadratic
@@ -535,7 +562,7 @@ TEST_CASE("Interpolation")
         auto inputs        = std::make_tuple();
         auto process_graph = [&](size_t row, size_t col)
         {
-            return visit_flow(make_visitor(inputs, row, col), graph);
+            return visit_fold(make_visitor(inputs, row, col), graph);
         };
 
         auto result = process_graph(0, 0);
@@ -557,7 +584,7 @@ TEST_CASE("Interpolation")
         auto inputs        = std::make_tuple();
         auto process_graph = [&](size_t row, size_t col)
         {
-            return visit_flow(make_visitor(inputs, row, col), graph);
+            return visit_fold(make_visitor(inputs, row, col), graph);
         };
 
         auto result_val = process_graph(25, 0);
@@ -578,7 +605,7 @@ TEST_CASE("Interpolation")
         auto inputs        = std::make_tuple(r_span);
         auto process_graph = [&](auto graph)
         {
-            return visit_flow(make_visitor(inputs, 0, 0), graph);
+            return visit_fold(make_visitor(inputs, 0, 0), graph);
         };
 
         // Test rows property - should return simd::block filled with 4
@@ -602,7 +629,7 @@ TEST_CASE("Interpolation")
         constexpr auto graph      = make_graph(sin_result);
 
         auto inputs = std::make_tuple(r_span);
-        auto result = visit_flow(make_visitor(inputs, 0, 0), graph);
+        auto result = visit_fold(make_visitor(inputs, 0, 0), graph);
 
         // Check sin values
         CHECK_THAT((unwrap_value(result)[0, 0]), WithinRel(0.0, 0.001)); // sin(0) = 0
@@ -623,12 +650,39 @@ TEST_CASE("Interpolation")
         constexpr auto graph       = make_graph(poly_result);
 
         auto inputs = std::make_tuple(c_span);
-        auto result = visit_flow(make_visitor(inputs, 0, 0), graph);
+        auto result = visit_fold(make_visitor(inputs, 0, 0), graph);
 
         // Check polynomial values: x^2 - 2x + 1
         CHECK_THAT((unwrap_value(result)), WithinRel(1.0, 0.001)); // 0^2 - 2*0 + 1 = 1
         CHECK_THAT((unwrap_value(result)), WithinRel(0.0, 0.001)); // 1^2 - 2*1 + 1 = 0
         CHECK_THAT((unwrap_value(result)), WithinRel(1.0, 0.001)); // 2^2 - 2*2 + 1 = 1
         CHECK_THAT((unwrap_value(result)), WithinRel(4.0, 0.001)); // 3^2 - 2*3 + 1 = 4
+    }
+}
+
+TEST_CASE("Subgraph Tests", "[partition]")
+{
+    namespace n = nodes;
+
+    SECTION("Simple 2-node partition with basic math")
+    {
+        constexpr auto time     = n::property(n::cursor(), props::row_offset);
+        constexpr auto a        = n::polynomial(time, cv<100.0>);
+        constexpr auto b        = n::polynomial(time, cv<1.0>, cv<0.0>);
+        constexpr auto which    = n::partition(cv<50>)(time);
+        constexpr auto switched = n::subgraph_switch<double>(which, n::cursor(), a, b)();
+
+        constexpr auto graph = make_graph(switched);
+
+        auto inputs    = std::tuple{};
+        auto result_a1 = visit_fold(make_visitor(inputs, 0, 0), graph);
+        auto result_a2 = visit_fold(make_visitor(inputs, 49, 0), graph);
+        auto result_b1 = visit_fold(make_visitor(inputs, 50, 0), graph);
+        auto result_b2 = visit_fold(make_visitor(inputs, 99, 0), graph);
+
+        CHECK(unwrap_value(result_a1) == 100.0);
+        CHECK(unwrap_value(result_a2) == 100.0);
+        CHECK(unwrap_value(result_b1) == 50.0);
+        CHECK(unwrap_value(result_b2) == 99.0);
     }
 }

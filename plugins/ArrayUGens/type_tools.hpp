@@ -131,12 +131,23 @@ constexpr auto is_empty(T) -> bool
     return is_empty_v<T>;
 };
 
+template <auto v>
+struct value_holder;
+
+template <typename _t>
+concept is_structural_type = requires { typename value_holder<std::declval<_t>()>; };
+
+template <typename T>
+concept not_structural_type = !is_structural_type<T>;
+
 } // namespace detail
 
 using detail::filter_items;
 using detail::get_real_type_name;
 using detail::is_empty;
 using detail::is_empty_v;
+using detail::is_structural_type;
+using detail::not_structural_type;
 using detail::static_assert_extra_info;
 using detail::type_code;
 using detail::type_code_v;

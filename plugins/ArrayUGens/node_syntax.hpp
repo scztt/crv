@@ -1,5 +1,7 @@
 #pragma once
 
+#include "graph_helpers.hpp"
+#include "hoist.hpp"
 #include "simd/block.hpp"
 #include <graph/digraph.hpp>
 #include <graph/graph_processing.hpp>
@@ -10,6 +12,12 @@
 
 #include <iostream>
 #include <string>
+
+namespace phs
+{
+template <size_t rows, size_t cols, typename inputs_tuple_t>
+struct graph_visitor;
+}
 
 namespace phs::nodes
 {
@@ -176,10 +184,44 @@ struct property_accessor_op
     }
 };
 
+template <auto... specs>
+struct property_setter_op
+{
+    template <u32 idx>
+    constexpr auto recursive_set(auto value) const
+    {
+        if constexpr (idx == sizeof...(specs))
+        {
+            return value;
+        }
+        else
+        {
+            constexpr auto spec = std::get<idx>(std::tuple{ specs... });
+            return recursive_set<idx + 1>(value.set(spec, std::get<idx + 1>(std::tuple{ specs... })));
+        }
+    }
+
+    template <typename T>
+    constexpr auto operator()(T const& value, auto&&... new_values) const
+    {
+        return recursive_set<0>(value);
+    }
+};
+
 template <typename spec_t>
 constexpr auto property(auto input, spec_t)
 {
     return make_node(property_accessor_op<spec_t{}>{}, make_node(input));
+}
+
+constexpr auto set_properties(auto input, auto... pairs)
+{
+    return iterated<sizeof...(pairs) / 2>(
+        [&]<size_t... idx>()
+        {
+            auto op = property_setter_op<decltype(pairs...[idx * 2]){}...>{};
+            return make_node(op, make_node(input), make_node(pairs...[idx * 2 + 1])...);
+        })();
 }
 
 template <typename prop_t>
@@ -212,47 +254,128 @@ constexpr auto linlin(auto value, auto in_lo, auto in_hi, auto out_lo, auto out_
 namespace detail
 {
 
-auto partition_collect_times(auto end_time, auto node, auto... others)
+struct partition_op
 {
-    if constexpr (sizeof...(others) == 0)
+    // @TODO this is O(size-of-end_indices) - but normally we would run this incrementally
+    // so we would only need to do a single "have we passed the last end index" check each time
+    static constexpr auto find_span(auto const& index, auto const&... spans)
     {
-        static_assert(false && "Not enough values provided");
+        size_t current_end = 0;
+        size_t span_index  = 0;
+        ((index < (current_end += spans) ? false : (++span_index, false)), ...);
+        return span_index;
     }
-    else if constexpr (sizeof...(others) == 1)
+
+    auto operator()(auto&& value, auto&&... span_values) const
     {
-        return std::tuple{};
-    }
-    else
+        return find_span(value, span_values...);
+    };
+};
+
+} // namespace detail
+
+constexpr auto partition(auto... spans)
+{
+    return [spans...](auto value)
     {
-        return std::tuple_cat(std::tuple{ end_time }, collect_times(others...));
-    }
+        return make_node(detail::partition_op{}, make_node(value), make_node(spans)...);
+    };
 }
 
-auto partition_collect_parts(auto end_time, auto node, auto... others)
+namespace detail
 {
-    if constexpr (sizeof...(others) == 0)
+
+template <typename output_node_t>
+struct subgraph_op
+{
+    output_node_t proto_graph;
+
+    constexpr auto id() const
     {
-        static_assert(false && "Not enough values provided");
+        return proto_graph.id;
     }
-    else if constexpr (sizeof...(others) == 1)
+
+    template <typename... args_t>
+    constexpr auto operator()(auto&& cursor, args_t&&... inputs) const
     {
-        return std::tuple{};
+        auto inputs_tuple = std::tuple{ fwd(inputs)... };
+        auto rows         = cursor[props::rows];
+        auto cols         = cursor[props::cols];
+
+        auto graph = make_graph(proto_graph);
+        auto visitor =
+            graph_visitor<rows, cols, decltype(inputs_tuple)>{ move(inputs_tuple), cursor[props::row_offset], cursor[props::col_offset] };
+        return digraph::visit_map(visitor, graph);
     }
-    else
+};
+
+template <typename coerced_resut_t, typename... output_nodes_t>
+struct subgraph_switch_op
+{
+    std::tuple<output_nodes_t...> proto_graphs;
+
+    constexpr auto id() const
     {
-        return std::tuple_cat(std::tuple{ make_node(node) }, collect_times(others...));
+        return std::apply(
+            [](auto&&... graphs)
+            {
+                return cv_hash_fold(graphs.id...);
+            },
+            proto_graphs);
     }
+
+    template <typename... args_t>
+    constexpr auto operator()(size_t index, auto&& cursor, args_t&&... inputs) const
+    {
+        auto inputs_tuple = std::tuple{ fwd(inputs)... };
+        auto rows         = cursor[props::rows];
+        auto cols         = cursor[props::cols];
+
+        // @TODO: We need a way to normalize trivially different types across each of the different graphs...
+        return hoist::integer_hoist<sizeof...(output_nodes_t)>(
+            index,
+            [&]<u32 idx>()
+            {
+                auto graph   = make_graph(std::get<idx>(proto_graphs));
+                auto visitor = graph_visitor<rows, cols, decltype(inputs_tuple)>{ move(inputs_tuple), cursor[props::row_offset],
+                                                                                  cursor[props::col_offset] };
+                if constexpr (std::is_void_v<coerced_resut_t>)
+                {
+                    return digraph::visit_fold(visitor, graph);
+                }
+                else
+                {
+                    return static_cast<coerced_resut_t>(digraph::visit_fold(visitor, graph));
+                }
+            });
+    }
+};
+
+} // namespace detail
+
+constexpr auto subgraph(auto cursor, auto graph)
+{
+    auto op = detail::subgraph_op{ graph };
+
+    return [op = move(op), cursor](auto... inputs)
+    {
+        return make_node(move(op), make_node(cursor), make_node(fwd(inputs))...);
+    };
 }
 
-}; // namespace detail
-
-constexpr auto partition(auto... times_and_nodes)
+template <typename coerced_resut_t = void>
+constexpr auto subgraph_switch(auto index, auto cursor, auto... output_nodes)
 {
-    constexpr auto times = detail::partition_collect_times(times_and_nodes...);
-    constexpr auto nodes = detail::partition_collect_parts(times_and_nodes...);
+    auto ops =
+        detail::subgraph_switch_op<coerced_resut_t, std::remove_cvref_t<decltype(output_nodes)>...>{ std::make_tuple(output_nodes...) };
+
+    return [ops = move(ops), index, cursor]()
+    {
+        return make_node(ops, make_node(index), make_node(cursor));
+    };
 }
 
-template <typename t, axis axis_v = axis::col>
+template <typename _t, axis axis_v = axis::col>
 constexpr auto steps(auto start, auto step, auto count)
 {
     return make_node(
@@ -261,36 +384,32 @@ constexpr auto steps(auto start, auto step, auto count)
             constexpr size_t c = unwrap_value(count);
             if constexpr (axis_v == axis::row)
             {
-                t start = start_val;
-                return interpolation::steps_row<t, c, 1>(start_val, step_val);
+                return interpolation::steps_row<_t, c, 1>(start_val, step_val);
             }
             else
             {
-                t start = start_val;
-                t step  = step_val;
-                return interpolation::steps_col<t, 1, c>(start_val, step_val);
+                return interpolation::steps_col<_t, 1, c>(start_val, step_val);
             }
         },
-        make_node(start),
-        make_node(step),
-        make_node(count));
+        make_node(start), make_node(step), make_node(count));
 }
 
 constexpr auto compute_interpolation_indices(auto row_positions, auto col_positions)
 {
-    // static_assert(row_positions.rows == col_positions.rows, "Row positions must be a column vector and column positions must be a row vector.");
-    // static_assert(row_positions.cols == col_positions.cols, "Row positions must be a column vector and column positions must be a row vector.");
+    // static_assert(row_positions.rows == col_positions.rows, "Row positions must be a column vector and column positions must be a row
+    // vector."); static_assert(row_positions.cols == col_positions.cols, "Row positions must be a column vector and column positions must
+    // be a row vector.");
 
     return make_node(
         apply_values<[](auto row_positions, auto col_positions)
                      {
-                         auto result = interpolation::compute_interpolation_indices<row_positions.rows, col_positions.cols, axis::col>(row_positions, col_positions);
+                         auto result = interpolation::compute_interpolation_indices<row_positions.rows, col_positions.cols, axis::col>(
+                             row_positions, col_positions);
                          //  static_assert(std::get<0>(result).rows == row_positions.rows, "Result must have 4 components");
                          //  static_assert(std::get<0>(result).cols == col_positions.cols, "Result must have 4 columns");
                          return result;
                      }>,
-        make_node(row_positions),
-        make_node(col_positions));
+        make_node(row_positions), make_node(col_positions));
 }
 
 template <size_t N>
@@ -351,55 +470,45 @@ struct polynomial_op
     {
         using base_t = std::remove_cvref_t<decltype(unwrap_value(x_val))>;
 
-        if constexpr (simd::is_block<base_t>)
-        {
-            auto result = mul_add_coefs(x_val, coefs...);
-            return result;
-        }
-        else
-        {
-            auto result = mul_add_coefs(x_val, coefs...);
-            return result;
-        }
+        auto result = mul_add_coefs(x_val, coefs...);
+        return result;
     }
 };
 
-template <typename... Coeffs>
-constexpr auto polynomial(auto x, Coeffs... coefficients)
+template <typename... coeffs_t>
+constexpr auto polynomial(auto x, coeffs_t... coefficients)
 {
     // Reverse coefficient order so that first coeff is highest degree
-    return make_node(polynomial_op<Coeffs...>{}, x, make_node(coefficients)...);
+    return make_node(polynomial_op<coeffs_t...>{}, x, make_node(coefficients)...);
 }
 
 // Basic trig nodes - handle both scalar and simd::block inputs
+template <math::sin_algo algo = math::sin_algo::pure>
 constexpr auto sin_op = [](auto val)
 {
-    using base_t = std::remove_cvref_t<decltype(unwrap_value(val))>;
-    // Check if this is a simd::block by checking for the axis member type
-    if constexpr (simd::is_block<base_t>)
+    if constexpr (simd::is_block<decltype(unwrap_value(val))>)
     {
-        return apply_values<[](auto v)
-                            {
-                                return simd::for_each(
-                                    [](auto v)
-                                    {
-                                        return std::sin(v);
-                                    },
-                                    v);
-                            }>(val);
+        constexpr auto f = [](auto v)
+        {
+            return simd::for_each(
+                [](auto v)
+                {
+                    return math::sin(v);
+                },
+                v);
+        };
+        return apply_values<f>(val);
     }
     else
     {
-        return apply_values<[](auto v)
-                            {
-                                return std::sin(v);
-                            }>(val);
+        return math::sin(val);
     }
 };
 
+template <math::sin_algo algo = math::sin_algo::pure>
 constexpr auto sin(auto x)
 {
-    return make_node(apply_values<sin_op>, make_node(x));
+    return make_node(sin_op<algo>, make_node(x));
 }
 
 struct cos_op
@@ -544,5 +653,4 @@ constexpr auto pi()
     constexpr double PI = 3.14159265358979323846;
     return make_node(_cv<PI>);
 }
-
 } // namespace phs::nodes

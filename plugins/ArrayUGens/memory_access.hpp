@@ -48,16 +48,23 @@ struct memory_layout_mixin
 {
     using value_type = T;
 
-    template <typename... Bases>
-    struct block_memory : Bases...
+    template <typename derived_t>
+    struct block_memory
     {
-        using Bases::Bases...;
+        constexpr auto derived()
+        {
+            return static_cast<derived_t*>(this);
+        }
+        constexpr auto derived() const
+        {
+            return static_cast<derived_t const*>(this);
+        }
 
         // Scalar access: ptr, x, y -> ptr
         constexpr T* operator()(T* ptr, auto x, auto y) const
         {
-            assert(x < this->prop(props::used_cols));
-            assert(y < this->prop(props::used_rows));
+            assert(x < derived()->prop(props::used_cols));
+            assert(y < derived()->prop(props::used_rows));
 
             auto offset = calculate_offset(x, y);
             return ptr + offset;
@@ -88,12 +95,12 @@ struct memory_layout_mixin
         constexpr auto load_block(T* ptr, auto row_offset, auto col_offset) const -> simd::block<T, result_rows, result_cols, result_axis>
         {
             // Assert that result block is large enough to hold the spans
-            assert(row_offset + result_rows <= this->prop(props::used_rows));
-            assert(col_offset + result_cols <= this->prop(props::used_cols));
+            assert(row_offset + result_rows <= derived()->prop(props::used_rows));
+            assert(col_offset + result_cols <= derived()->prop(props::used_cols));
 
-            static_assert(is_cv_any<decltype(this->prop(props::major_axis))>, "Major axis property must be a constant value at compile time");
+            static_assert(is_cv_any<decltype(derived()->prop(props::major_axis))>, "Major axis property must be a constant value at compile time");
             // @TODO can we ditch this branch? but i guess we want this to be runtime variant too...
-            if (this->prop(props::major_axis) == axis::row)
+            if (derived()->prop(props::major_axis) == axis::row)
             {
                 simd::block<T, result_rows, result_cols, axis::row> result;
 
@@ -104,7 +111,7 @@ struct memory_layout_mixin
                     {
                         auto final_col = col + col_offset;
                         auto final_row = row + row_offset;
-                        result.set(row, col, *(*this)(ptr, final_col, final_row));
+                        result.set(row, col, *(*derived())(ptr, final_col, final_row));
                     }
                 }
 
@@ -121,7 +128,7 @@ struct memory_layout_mixin
                     {
                         auto final_col = col + col_offset;
                         auto final_row = row + row_offset;
-                        result.set(row, col, *(*this)(ptr, final_row, final_col));
+                        result.set(row, col, *(*derived())(ptr, final_row, final_col));
                     }
                 }
 
@@ -134,10 +141,10 @@ struct memory_layout_mixin
         // Works on both scalars and simd::blocks
         constexpr auto calculate_offset(auto x, auto y) const
         {
-            auto block_cols     = this->prop(props::block_cols);
-            auto block_rows     = this->prop(props::block_rows);
-            auto blocks_per_row = this->prop(props::blocks_per_row);
-            auto blocks_per_col = this->prop(props::blocks_per_col);
+            auto block_cols     = derived()->prop(props::block_cols);
+            auto block_rows     = derived()->prop(props::block_rows);
+            auto blocks_per_row = derived()->prop(props::blocks_per_row);
+            auto blocks_per_col = derived()->prop(props::blocks_per_col);
 
             // Which block are we in?
             auto block_x = x / block_cols;
@@ -147,7 +154,7 @@ struct memory_layout_mixin
             auto in_block_x = x % block_cols;
             auto in_block_y = y % block_rows;
 
-            auto axis_value = this->prop(props::major_axis);
+            auto axis_value = derived()->prop(props::major_axis);
 
             if (axis_value == axis::row)
             {
@@ -190,7 +197,36 @@ using memory_layout = properties<memory_layout_mixin<T>::option, props::total_ro
 namespace
 {
 using evaporated = decltype(memory_layout<float>::make(cv<10u>, cv<8u>, cv<8u>, cv<6u>, cv<1u>, cv<1u>, cv<8u>, cv<10u>, cv<axis::row>));
-static_assert(sizeof(evaporated) == 1);
+
+// Individual property asserts to debug which one is not constant
+using prop_total_rows = decltype(property<props::total_rows>::make(cv<10u>));
+static_assert(sizeof(prop_total_rows) == 1, "total_rows should be size 1");
+
+using prop_total_cols = decltype(property<props::total_cols>::make(cv<8u>));
+static_assert(sizeof(prop_total_cols) == 1, "total_cols should be size 1");
+
+using prop_used_rows = decltype(property<props::used_rows>::make(cv<8u>));
+static_assert(sizeof(prop_used_rows) == 1, "used_rows should be size 1");
+
+using prop_used_cols = decltype(property<props::used_cols>::make(cv<6u>));
+static_assert(sizeof(prop_used_cols) == 1, "used_cols should be size 1");
+
+using prop_block_rows = decltype(property<props::block_rows>::make(cv<1u>));
+static_assert(sizeof(prop_block_rows) == 1, "block_rows should be size 1");
+
+using prop_block_cols = decltype(property<props::block_cols>::make(cv<1u>));
+static_assert(sizeof(prop_block_cols) == 1, "block_cols should be size 1");
+
+using prop_blocks_per_row = decltype(property<props::blocks_per_row>::make(cv<8u>));
+static_assert(sizeof(prop_blocks_per_row) == 1, "blocks_per_row should be size 1");
+
+using prop_blocks_per_col = decltype(property<props::blocks_per_col>::make(cv<10u>));
+static_assert(sizeof(prop_blocks_per_col) == 1, "blocks_per_col should be size 1");
+
+using prop_major_axis = decltype(property<props::major_axis>::make(cv<axis::row>));
+static_assert(sizeof(prop_major_axis) == 1, "major_axis should be size 1");
+
+static_assert(sizeof(evaporated) == 1, "Full memory_layout should be size 1");
 } // namespace
 
 } // namespace phs

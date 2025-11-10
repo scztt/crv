@@ -103,7 +103,7 @@ TEST_CASE("Tree-shaped graph", "[digraph][construction]")
 ////////////////////////////////////////////////////////////
 // VISIT_FLOW TESTS
 
-TEST_CASE("visit_flow with simple computation", "[digraph][visitor]")
+TEST_CASE("visit_fold with simple computation", "[digraph][visitor]")
 {
     // Create computation graph
     constexpr auto A = make_node(cv<5>);
@@ -125,12 +125,12 @@ TEST_CASE("visit_flow with simple computation", "[digraph][visitor]")
         }
     };
 
-    auto result = visit_flow(compute_visitor, graph);
+    auto result = visit_fold(compute_visitor, graph);
 
     CHECK(result == 8); // 5 + 3
 }
 
-TEST_CASE("visit_flow with chained operations", "[digraph][visitor]")
+TEST_CASE("visit_fold with chained operations", "[digraph][visitor]")
 {
     // Create: A=2, B=3, C=A*2, D=B*2, E=C+D
     constexpr auto A = make_node(cv<2>);
@@ -159,12 +159,12 @@ TEST_CASE("visit_flow with chained operations", "[digraph][visitor]")
         }
     };
 
-    auto result = visit_flow(compute_visitor, graph);
+    auto result = visit_fold(compute_visitor, graph);
 
     CHECK(result == 10);
 }
 
-TEST_CASE("visit_flow with diamond graph", "[digraph][visitor]")
+TEST_CASE("visit_fold with diamond graph", "[digraph][visitor]")
 {
     // Diamond: A -> B,C -> D
     constexpr auto A = make_node(cv<10>);
@@ -186,7 +186,7 @@ TEST_CASE("visit_flow with diamond graph", "[digraph][visitor]")
         }
     };
 
-    auto result = visit_flow(identity_visitor, graph);
+    auto result = visit_fold(identity_visitor, graph);
 
     CHECK(result == 20);
 }
@@ -209,7 +209,7 @@ TEST_CASE("visit_graph with two simple graphs", "[digraph][visitor]")
         return (values + ... + 0);
     };
 
-    auto result = visit_graph(add_visitor, graph1, graph2);
+    auto result = visit_map(add_visitor, graph1, graph2);
 
     CHECK(result.output() == 30); // 10 + 20
 }
@@ -242,31 +242,6 @@ TEST_CASE("visit_graph with matching graph structures", "[digraph][visitor]")
 }
 
 ////////////////////////////////////////////////////////////
-// READER COUNT ANALYSIS
-
-TEST_CASE("count_readers_for_node", "[digraph][analysis]")
-{
-    // Diamond graph for reader analysis
-    constexpr auto A = make_node(cv<1>);
-    constexpr auto B = make_node(cv<2>, A);
-    constexpr auto C = make_node(cv<3>, A);
-    constexpr auto D = make_node(cv<4>, B, C);
-
-    constexpr auto graph = make_graph(D);
-
-    // Count how many times each node is referenced
-    constexpr auto a_readers = count_readers_for_node(A.id, D);
-    constexpr auto b_readers = count_readers_for_node(B.id, D);
-    constexpr auto c_readers = count_readers_for_node(C.id, D);
-    constexpr auto d_readers = count_readers_for_node(D.id, D);
-
-    STATIC_CHECK(a_readers == 2); // A is used by B and C
-    STATIC_CHECK(b_readers == 1); // B is used by D
-    STATIC_CHECK(c_readers == 1); // C is used by D
-    STATIC_CHECK(d_readers == 0); // D is not used by anyone
-}
-
-////////////////////////////////////////////////////////////
 // EDGE CASES
 
 TEST_CASE("Single node graph", "[digraph][edge_case]")
@@ -280,7 +255,7 @@ TEST_CASE("Single node graph", "[digraph][edge_case]")
     {
         return value;
     };
-    auto result = visit_flow(identity, graph);
+    auto result = visit_fold(identity, graph);
 
     CHECK(result == 42);
 }
@@ -321,10 +296,6 @@ TEST_CASE("Complex graph with shared dependencies", "[digraph][complex]")
 
     // Graph should contain all 6 nodes
     STATIC_CHECK(graph.size() == 6);
-
-    // Shared node should be referenced twice
-    constexpr auto shared_readers = count_readers_for_node(shared.id, output);
-    STATIC_CHECK(shared_readers == 2);
 }
 
 TEST_CASE("Graph with input values")
@@ -337,8 +308,7 @@ TEST_CASE("Graph with input values")
                  {
                     return a * b;
                  }>,
-        input_1,
-        input_2);
+        input_1, input_2);
     constexpr auto graph = make_graph(output);
 
     const float a           = 3.0f;
@@ -347,7 +317,7 @@ TEST_CASE("Graph with input values")
 
     static_assert(graph.size() == 3);
 
-    auto result = visit_flow(
+    auto result = visit_fold(
         [&](auto value, auto... inputs) -> float
         {
             if constexpr (sizeof...(inputs) == 0)

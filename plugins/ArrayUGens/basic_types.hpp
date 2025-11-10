@@ -47,6 +47,8 @@ using detail::input_token;
 using detail::is_no_state;
 using detail::no_state;
 
+constexpr no_state no_state_v;
+
 template <typename T>
 concept is_input_token = detail::is_input_token_impl<T>::value;
 

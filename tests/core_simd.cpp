@@ -151,6 +151,9 @@ TEST_CASE("SIMD Block Memory Operations", "[simd][memory]")
 {
     SECTION("Contiguous load - aligned")
     {
+        constexpr auto mem_spec = tag_spec{ type_code_v<float*>, options{ tag_v<struct _rows_tag> } };
+        using mem_prop          = property<mem_spec>;
+
         alignas(16) float data[4] = { 1.0f, 2.0f, 3.0f, 4.0f };
         auto block                = block_memory<float>::make(data, cv<0>, cv<4>, cv<4>, cv<4>, cv<1>);
         auto result               = block.load_simd<1, 4>(cv<0>, cv<0>);

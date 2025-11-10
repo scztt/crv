@@ -11,6 +11,8 @@
 namespace phs::math
 {
 
+constexpr auto pi = cv<M_PI>;
+
 namespace detail
 {
 
@@ -19,53 +21,33 @@ constexpr auto min = [](auto a, auto b)
     return std::min(a, b);
 };
 
-} // namespace detail
-
-constexpr auto min = apply_values<detail::min>;
-
-auto max(auto a, auto b)
+constexpr auto max = [](auto a, auto b)
 {
-    using result_t = decltype(unwrap_value(a));
-    return apply_values<[](auto a, auto b)
-                        {
-                            return std::max(static_cast<result_t>(a), static_cast<result_t>(b));
-                        }>(a, b);
+    return std::max(a, b);
 };
 
-auto floor(auto v)
-    requires(!is_vector_v<decltype(unwrap_value(v))>)
+constexpr auto floor_scalar = [](auto v)
 {
-    return apply_values<[](auto v)
-                        {
-                            return std::floor(v);
-                        }>(v);
+    return std::floor(v);
 };
 
-auto floor(auto v)
-    requires(is_vector_v<decltype(unwrap_value(v))>)
+constexpr auto floor_vector = [](auto v)
 {
-    return apply_values<[](auto v)
-                        {
-                            using result_t = decltype(std::floor(v[0]));
-                            using vector_t = std::remove_cvref_t<decltype(v)>;
+    using result_t = decltype(std::floor(v[0]));
+    using vector_t = std::remove_cvref_t<decltype(v)>;
 
-                            return [&]<size_t... Is>(std::index_sequence<Is...>)
-                            {
-                                return vector_t{ static_cast<result_t>(std::floor(v[Is]))... };
-                            }(std::make_index_sequence<simd::vector_size_v<decltype(v)>>{});
-                        }>(v);
+    return [&]<size_t... Is>(std::index_sequence<Is...>)
+    {
+        return vector_t{ static_cast<result_t>(std::floor(v[Is]))... };
+    }(std::make_index_sequence<simd::vector_size_v<decltype(v)>>{});
 };
 
-auto round(auto v)
+constexpr auto round = [](auto v)
 {
-    return apply_values<[](auto v)
-                        {
-                            return static_cast<i64>(std::round(v));
-                        }>(v);
+    return static_cast<i64>(std::round(v));
 };
 
-template <typename Value, typename Min, typename Max>
-constexpr auto clamp_impl(Value&& value, Min&& min_val, Max&& max_val)
+constexpr auto clamp = [](auto value, auto min_val, auto max_val)
 {
     // Helper to broadcast scalar to vector if needed
     auto make_compatible = []<typename T, typename U>(U&& input)
@@ -85,7 +67,7 @@ constexpr auto clamp_impl(Value&& value, Min&& min_val, Max&& max_val)
         }
     };
 
-    using value_t = std::remove_cvref_t<Value>;
+    using value_t = std::remove_cvref_t<decltype(value)>;
 
     if constexpr (simd::is_block<value_t>)
     {
@@ -100,22 +82,121 @@ constexpr auto clamp_impl(Value&& value, Min&& min_val, Max&& max_val)
         // Scalar clamp
         return std::clamp(value, min_val, max_val);
     }
+};
+
+constexpr auto fmodf = [](auto x, auto y)
+{
+    if constexpr (simd::is_block<std::remove_cvref_t<decltype(x)>>)
+    {
+        return simd::for_each(
+            x,
+            [y](auto elem)
+            {
+                if constexpr (std::is_same_v<decltype(elem), float>)
+                    return std::fmodf(elem, y);
+                else
+                    return std::fmod(elem, y);
+            });
+    }
+    else
+    {
+        if constexpr (std::is_same_v<decltype(x), float>)
+            return std::fmodf(x, y);
+        else
+            return std::fmod(x, y);
+    }
+};
+
+constexpr auto abs = [](auto x)
+{
+    if constexpr (simd::is_block<std::remove_cvref_t<decltype(x)>>)
+    {
+        return simd::for_each(
+            x,
+            [](auto elem)
+            {
+                return std::abs(elem);
+            });
+    }
+    else
+    {
+        return std::abs(x);
+    }
+};
+constexpr auto sin_pure = [](auto x)
+{
+    return std::sin(x);
+};
+
+auto sin_poly(auto x)
+{
+    auto x2 = x * x;
+    return x * (1.0 - x2 * (1.0 / 6.0 - x2 * (1.0 / 120.0 - x2 * (1.0 / 5040.0))));
+};
+
+auto sin_fast(auto x)
+{
+    x = fmodf(x + pi, 2.0 * pi) - pi;
+
+    // 5th-order minimax polynomial (Horner form)
+    const auto B = 4.0 / pi;
+    const auto C = -4.0 / (pi * pi);
+    const auto P = 0.225;
+    auto y       = B * x + C * x * abs(x);
+    return P * (y * abs(y) - y) + y;
 }
 
-auto clamp(auto value, auto min_value, auto max_value)
+} // namespace detail
+
+constexpr auto min   = apply_values<detail::min>;
+constexpr auto max   = apply_values<detail::max>;
+constexpr auto round = apply_values<detail::round>;
+constexpr auto clamp = apply_values<detail::clamp>;
+constexpr auto fmodf = apply_values<detail::fmodf>;
+constexpr auto abs   = apply_values<detail::abs>;
+
+auto floor(auto v)
+    requires(!is_vector_v<decltype(unwrap_value(v))>)
 {
-    return apply_values<[](auto value, auto min_value, auto max_value)
-                        {
-                            return clamp_impl(value, min_value, max_value);
-                        }>(value, min_value, max_value);
+    return apply_values<detail::floor_scalar>(v);
+};
+
+auto floor(is_vector_v auto v)
+{
+    return apply_values<detail::floor_vector>(v);
 };
 
 auto linlin(auto in, auto in_min, auto in_max, auto out_min, auto out_max)
 {
-    return apply_values<[](auto in, auto in_min, auto in_max, auto out_min, auto out_max)
-                        {
-                            return out_min + ((in - in_min) * (out_max - out_min)) / (in_max - in_min);
-                        }>(in, in_min, in_max, out_min, out_max);
+    return out_min + ((in - in_min) * (out_max - out_min)) / (in_max - in_min);
 };
+
+enum sin_algo
+{
+    pure,
+    poly,
+    fast
+};
+
+template <sin_algo algo = pure>
+auto sin(auto x)
+{
+    if constexpr (algo == pure)
+    {
+        return apply_values<detail::sin_pure>(x);
+    }
+    else if constexpr (algo == poly)
+    {
+        return detail::sin_poly(x);
+    }
+    else if constexpr (algo == fast)
+    {
+        return detail::sin_fast(x);
+    }
+    else
+    {
+        return apply_values<detail::sin_pure>(x);
+    }
+}
 
 } // namespace phs::math

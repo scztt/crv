@@ -20,6 +20,8 @@ ConstructorInitializerAllOnOneLineOrOnePerLine: false
 ColumnLimit: 300
 BinPackParameters: false # changed
 BinPackArguments: false # changed
+AllowAllParametersOfDeclarationOnNextLine: false
+AllowAllArgumentsOnNextLine: false
 AlwaysBreakTemplateDeclarations: true
 AlignConsecutiveAssignments: true
 PenaltyReturnTypeOnItsOwnLine: 50000
@@ -30,3 +32,7 @@ LambdaBodyIndentation: Signature # added
 AlignAfterOpenBracket: AlwaysBreak # added (optional but helpful)
 PenaltyBreakBeforeFirstCallParameter: 0 # added (optional)
 BreakBeforeBinaryOperators: NonAssignment # added (optional)
+# Designated initializer formatting
+BreakConstructorInitializers: BeforeColon
+AlwaysBreakAfterDefinitionReturnType: None
+AlwaysBreakAfterReturnType: None

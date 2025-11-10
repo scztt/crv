@@ -26,7 +26,9 @@ using block_t            = simd::block<double, simd_rows, simd_cols, axis::col>;
 template <typename func_t, typename state_t>
 struct iterator
 {
-    iterator(func_t f, state_t s) : func{ f }, state{ std::move(s) }
+    iterator(func_t f, state_t s)
+        : func{ f },
+          state{ std::move(s) }
     {
     }
 
@@ -77,14 +79,14 @@ __attribute__((noinline)) auto test_reference_polynomial(auto inputs)
     constexpr auto c     = n::cursor();
     constexpr auto x     = n::steps<double>(n::property(c, props::col_offset), cv<1>, n::property(c, props::cols));
     constexpr auto exact = (n::input(props::c3) * (x * x)) + (n::input(props::c2) * x) + n::input(props::c1);
-    const auto graph     = with_shape<simd_rows, simd_cols>(make_graph(exact));
+    const auto graph     = with_options<simd_rows, simd_cols>(make_graph(exact));
 
     // PROCSS
     std::array<double, steps> result{};
 
     for (size_t col_offset = 0; col_offset < steps; col_offset += simd_cols)
     {
-        auto result_slice = visit_flow(graph_visitor<1, 4, decltype(inputs)>{ inputs, 0, col_offset }, graph);
+        auto result_slice = visit_fold(graph_visitor<1, 4, decltype(inputs)>{ inputs, 0, col_offset }, graph);
         for (size_t c = 0; c < simd_cols; ++c)
         {
             result[col_offset + c] = unwrap_value(result_slice)[0, c];
@@ -103,14 +105,14 @@ __attribute__((noinline)) auto test_optimized_polynomial(auto inputs)
     constexpr auto c    = n::cursor();
     constexpr auto x    = n::steps<double>(n::property(c, props::col_offset), cv<1>, n::property(c, props::cols));
     constexpr auto poly = n::polynomial(x, n::input(props::c3), n::input(props::c2), n::input(props::c1));
-    const auto graph    = with_shape<simd_rows, simd_cols>(make_graph(poly));
+    const auto graph    = with_options<simd_rows, simd_cols>(make_graph(poly));
 
     // PROCSS
     std::array<double, steps> result{};
 
     for (size_t col_offset = 0; col_offset < steps; col_offset += simd_cols)
     {
-        auto result_slice = visit_flow(graph_visitor<1, 4, decltype(inputs)>{ inputs, 0, col_offset }, graph);
+        auto result_slice = visit_fold(graph_visitor<1, 4, decltype(inputs)>{ inputs, 0, col_offset }, graph);
         for (size_t c = 0; c < simd_cols; ++c)
         {
             result[col_offset + c] = unwrap_value(result_slice)[0, c];
@@ -129,14 +131,14 @@ __attribute__((noinline)) auto test_optimized_polynomial_simple(auto inputs)
     constexpr auto c    = n::cursor();
     constexpr auto x    = n::steps<double>(n::property(c, props::col_offset), cv<1>, n::property(c, props::cols));
     constexpr auto poly = n::polynomial(x, n::input(props::c3), n::constant<0.0>());
-    const auto graph    = with_shape<simd_rows, simd_cols>(make_graph(poly));
+    const auto graph    = with_options<simd_rows, simd_cols>(make_graph(poly));
 
     // PROCSS
     std::array<double, steps> result{};
 
     for (size_t col_offset = 0; col_offset < steps; col_offset += simd_cols)
     {
-        auto result_slice = visit_flow(graph_visitor<1, 4, decltype(inputs)>{ inputs, 0, col_offset }, graph);
+        auto result_slice = visit_fold(graph_visitor<1, 4, decltype(inputs)>{ inputs, 0, col_offset }, graph);
         for (size_t c = 0; c < simd_cols; ++c)
         {
             result[col_offset + c] = unwrap_value(result_slice)[0, c];
@@ -155,15 +157,14 @@ __attribute__((noinline)) auto test_reference_polynomial_simple(auto inputs)
     constexpr auto c    = n::cursor();
     constexpr auto x    = n::steps<double>(n::property(c, props::col_offset), cv<1>, n::property(c, props::cols));
     constexpr auto poly = x * n::input(props::c3);
-    const auto graph    = with_shape<simd_rows, simd_cols>(make_graph(poly));
-    auto iterator_graph = visit_flow_transform(iterator_visitor, graph);
+    const auto graph    = with_options<simd_rows, simd_cols>(make_graph(poly));
 
     // PROCSS
     std::array<double, steps> result{};
 
     for (size_t col_offset = 0; col_offset < steps; col_offset += simd_cols)
     {
-        auto result_slice = visit_flow(graph_visitor<1, 4, decltype(inputs)>{ inputs, 0, col_offset }, graph);
+        auto result_slice = visit_fold(graph_visitor<1, 4, decltype(inputs)>{ inputs, 0, col_offset }, graph);
         for (size_t c = 0; c < simd_cols; ++c)
         {
             result[col_offset + c] = unwrap_value(result_slice)[0, c];
