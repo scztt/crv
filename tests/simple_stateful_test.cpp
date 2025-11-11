@@ -7,14 +7,18 @@ using namespace digraph;
 TEST_CASE("Simple visit_flow_pair test", "[graph][stateful]")
 {
     // Test the basic pair functionality without state graphs
-    auto input   = make_node(cv<5>);
-    auto doubler = make_node(
-        [](int x)
+    constexpr auto graph = make_graph(
+        []() consteval
         {
-            return std::make_pair(x * 2, x + 100);
-        },
-        input);
-    auto graph = make_graph(doubler);
+            auto input   = make_node(cv<5>);
+            auto doubler = make_node(
+                [](int x)
+                {
+                    return std::make_pair(x * 2, x + 100);
+                },
+                input);
+            return doubler;
+        });
 
     auto [result, states] = visit_fold_pair(
         [](auto node, auto... inputs)

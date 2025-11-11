@@ -266,14 +266,14 @@ __attribute__((always_inline)) constexpr auto steps_row(T start, T step)
 // Replicate each value to 4 values with offsets (PURE BROADCASTING!)
 template <typename T, size_t rows, size_t cols, axis ax>
 __attribute__((always_inline, flatten)) constexpr auto replicate_4x_with_offsets(
-    const simd::block<T, rows, cols, ax>& input, T offset0, T offset1, T offset2, T offset3)
+    const simd::block<T, rows, cols, ax>& input, auto offset0, auto offset1, auto offset2, auto offset3)
 {
     // Create a 4×1 offset vector: [offset0, offset1, offset2, offset3]
     simd::block<T, 4, 1, ax> offsets{};
-    offsets.set(0, 0, offset0);
-    offsets.set(1, 0, offset1);
-    offsets.set(2, 0, offset2);
-    offsets.set(3, 0, offset3);
+    offsets.set(0, 0, static_cast<T>(offset0));
+    offsets.set(1, 0, static_cast<T>(offset1));
+    offsets.set(2, 0, static_cast<T>(offset2));
+    offsets.set(3, 0, static_cast<T>(offset3));
 
     // Create a 1×cols "row" for each input row, then broadcast with 4×1 offsets
     simd::block<T, rows * 4, cols, ax> result{};
@@ -307,7 +307,7 @@ __attribute__((always_inline, flatten)) constexpr auto replicate_4x_with_offsets
 template <typename T, size_t rows, size_t cols, axis ax>
 constexpr auto replicate_4x(const simd::block<T, rows, cols, ax>& input)
 {
-    return replicate_4x_with_offsets(input, T{ 0 }, T{ 0 }, T{ 0 }, T{ 0 });
+    return replicate_4x_with_offsets(input, cv<T(0)>, cv<T(0)>, cv<T(0)>, cv<T(0)>);
 }
 
 // Extract every 4th value starting at offset N (OPTIMIZED)
@@ -369,8 +369,8 @@ __attribute__((always_inline)) constexpr auto compute_interpolation_indices(cons
     // Create the 4 corner indices by replicating and offsetting
     // Each position becomes 4 positions arranged as:
     // (r, c), (r, c+1), (r+1, c), (r+1, c+1)
-    auto row_indices = replicate_4x_with_offsets(row_base, int64_t{ 0 }, int64_t{ 0 }, int64_t{ 1 }, int64_t{ 1 });
-    auto col_indices = replicate_4x_with_offsets(col_base, int64_t{ 0 }, int64_t{ 1 }, int64_t{ 0 }, int64_t{ 1 });
+    auto row_indices = replicate_4x_with_offsets(row_base, cv<int64_t(0)>, cv<int64_t(0)>, cv<int64_t(1)>, cv<int64_t(1)>);
+    auto col_indices = replicate_4x_with_offsets(col_base, cv<int64_t(0)>, cv<int64_t(1)>, cv<int64_t(0)>, cv<int64_t(1)>);
 
     static_assert(row_indices.rows == rows * 4, "Row indices must have 4x the number of rows");
     static_assert(col_indices.cols == cols, "Column indices must have 4x the number of rows");
@@ -406,12 +406,9 @@ __attribute__((always_inline)) constexpr auto bilinear_fold(const auto& values_4
     auto col_frac = extract_every_4th<0>(col_fracs);
 
     // Bilinear interpolation using vectorized operations (MUCH FASTER)
-    // Create constant blocks for 1.0
-    simd::block<T, rows, cols, ax> ones{ 1.0 };
-
     // Compute (1.0 - fractions) vectorized
-    auto inv_row_frac = ones - row_frac;
-    auto inv_col_frac = ones - col_frac;
+    auto inv_row_frac = simd::block<T, rows, cols, ax>{ T(1) } - row_frac;
+    auto inv_col_frac = simd::block<T, rows, cols, ax>{ T(1) } - col_frac;
 
     // Bilinear interpolation formula using vectorized operations
     auto val_0        = val_00 * inv_col_frac + val_01 * col_frac;
@@ -433,50 +430,214 @@ __attribute__((always_inline)) constexpr auto bilinear_fold(const auto& values_4
     return interpolated;
 }
 
-// Function 3: Compute cubic interpolation indices and fractions (1D along columns)
-// Input: simd::block of floating-point column positions
-// Output: tuple of (col_indices_4x, col_frac_block_4x)
-//   col_indices: 4 taps per position at offsets [-1, 0, +1, +2] from floor(pos)
-//   col_fracs:   pos - floor(pos), range [0,1), replicated 4x
-template <size_t rows, size_t cols, axis ax>
-__attribute__((always_inline)) constexpr auto compute_cubic_indices_1d(const auto& col_positions)
+// ══════════════════════════════════════════════════════════════════════════════
+// Generalized N-tap interpolation primitives
+// ══════════════════════════════════════════════════════════════════════════════
+
+// interp_mode: per-dimension interpolation choice
+enum class interp_mode
 {
-    auto col_base = simd::block_cast<int64_t>(col_positions);
+    none,   // 1 tap:  no interpolation
+    linear, // 2 taps: linear blend
+    cubic   // 4 taps: Catmull-Rom cubic
+};
 
-    // 4 taps: p-1, p, p+1, p+2
-    auto col_indices = replicate_4x_with_offsets(col_base, int64_t{ -1 }, int64_t{ 0 }, int64_t{ 1 }, int64_t{ 2 });
+// Traits for each mode
+template <interp_mode mode>
+struct interp_traits;
 
-    // Fraction: pos - floor(pos), range [0,1)
-    // This is the distance from tap 1 (the "b" point in Catmull-Rom a,b,c,d)
-    auto col_fracs      = col_positions - simd::block_cast<float>(col_base);
-    auto col_frac_block = replicate_4x(col_fracs);
-
-    return std::make_tuple(col_indices, col_frac_block);
-}
-
-// Function 4: Fold cubic-interpolated values back to original size (1D)
-// Input: simd::block<T, rows*4, cols> of loaded values and fraction blocks
-// Output: simd::block<T, rows, cols> of Catmull-Rom interpolated values
-template <typename T, size_t rows, size_t cols, axis ax>
-__attribute__((always_inline)) constexpr auto cubic_fold_1d(const auto& values_4x, const auto& col_fracs)
+template <>
+struct interp_traits<interp_mode::none>
 {
-    // Values arranged as groups of 4: [v(p-1), v(p), v(p+1), v(p+2)]
-    auto a = extract_every_4th<0>(values_4x); // v(p-1)
-    auto b = extract_every_4th<1>(values_4x); // v(p)
-    auto c = extract_every_4th<2>(values_4x); // v(p+1)
-    auto d = extract_every_4th<3>(values_4x); // v(p+2)
+    static constexpr size_t tap_count    = 1;
+    static constexpr size_t clamp_before = 0;
+    static constexpr size_t clamp_after  = 0;
 
-    auto t = extract_every_4th<0>(col_fracs); // fraction [0,1)
+    static constexpr auto index_offsets()
+    {
+        return simd::steps_v<int64_t, 1>;
+    }
+};
 
-    // Catmull-Rom: P(t) = 0.5 * (2b + (-a+c)*t + (2a-5b+4c-d)*t² + (-a+3b-3c+d)*t³)
-    auto t2 = t * t;
-    auto t3 = t2 * t;
+template <>
+struct interp_traits<interp_mode::linear>
+{
+    static constexpr size_t tap_count    = 2;
+    static constexpr size_t clamp_before = 0;
+    static constexpr size_t clamp_after  = 1;
 
-    simd::block<T, rows, cols, ax> half{ 0.5f };
+    static constexpr auto index_offsets()
+    {
+        return simd::steps_v<int64_t, 2>;
+    }
+};
 
-    auto result = (b + b + (c - a) * t + (a + a - b * 5 + c * 4 - d) * t2 + (b * 3 - a - c * 3 + d) * t3) * half;
+template <>
+struct interp_traits<interp_mode::cubic>
+{
+    static constexpr size_t tap_count    = 4;
+    static constexpr size_t clamp_before = 1;
+    static constexpr size_t clamp_after  = 2;
+
+    static constexpr auto index_offsets()
+    {
+        return simd::steps_v<int64_t, 4> - int64_t(1);
+    }
+};
+
+template <interp_mode mode>
+inline constexpr size_t tap_count_v = interp_traits<mode>::tap_count;
+
+template <interp_mode mode>
+inline constexpr size_t clamp_before_v = interp_traits<mode>::clamp_before;
+
+template <interp_mode mode>
+inline constexpr size_t clamp_after_v = interp_traits<mode>::clamp_after;
+
+// ── Generalized replicate/extract/stack for arbitrary N ──
+
+// Replicate each value to N values with offsets (concatenated: all offset-0 rows, then all offset-1 rows, etc.)
+template <size_t N, typename T, size_t rows, size_t cols, axis ax, typename offset_t>
+__attribute__((always_inline, flatten)) constexpr auto replicate_Nx_with_offsets(
+    const simd::block<T, rows, cols, ax>& input, const simd::vector<offset_t, N>& offsets)
+{
+    simd::block<T, rows * N, cols, ax> result{};
+
+    for (size_t i = 0; i < N; ++i)
+    {
+        for (size_t r = 0; r < rows; ++r)
+        {
+            for (size_t c = 0; c < cols; ++c)
+            {
+                result.set(i * rows + r, c, input[r, c] + static_cast<T>(offsets[i]));
+            }
+        }
+    }
 
     return result;
+}
+
+// Replicate block N times (concatenated: N copies of the block)
+template <size_t N, typename T, size_t rows, size_t cols, axis ax>
+constexpr auto replicate_Nx(const simd::block<T, rows, cols, ax>& input)
+{
+    simd::block<T, rows * N, cols, ax> result{};
+
+    for (size_t i = 0; i < N; ++i)
+    {
+        for (size_t r = 0; r < rows; ++r)
+        {
+            for (size_t c = 0; c < cols; ++c)
+            {
+                result.set(i * rows + r, c, input[r, c]);
+            }
+        }
+    }
+
+    return result;
+}
+
+// Extract the Nth contiguous slice from a concatenated block
+// With concatenated layout, slice `offset` starts at row `offset * (rows/N)`
+template <size_t N, size_t offset, typename T, size_t rows, size_t cols, axis ax>
+constexpr auto extract_every_Nth(const simd::block<T, rows, cols, ax>& input)
+{
+    static_assert(rows % N == 0, "Input rows must be divisible by N");
+    static_assert(offset < N, "Offset must be less than N");
+
+    constexpr size_t output_rows = rows / N;
+    return input.template slice<output_rows, cols>(offset * output_rows, 0);
+}
+
+// Concatenate N blocks into one block with N× rows (block 0 first, then block 1, etc.)
+template <size_t N, typename T, size_t rows, size_t cols, axis ax>
+__attribute__((always_inline)) constexpr auto stack_Nx(const std::array<simd::block<T, rows, cols, ax>, N>& blocks)
+{
+    simd::block<T, rows * N, cols, ax> result{};
+
+    for (size_t i = 0; i < N; ++i)
+    {
+        for (size_t r = 0; r < rows; ++r)
+        {
+            for (size_t c = 0; c < cols; ++c)
+            {
+                result.set(i * rows + r, c, blocks[i][r, c]);
+            }
+        }
+    }
+
+    return result;
+}
+
+// ── Unified index computation for any interp_mode ──
+
+template <interp_mode mode, size_t rows, size_t cols, axis ax>
+__attribute__((always_inline)) constexpr auto compute_interp_indices_1d(const auto& positions)
+{
+    constexpr size_t N       = tap_count_v<mode>;
+    constexpr auto   offsets = interp_traits<mode>::index_offsets();
+
+    auto base = simd::block_cast<int64_t>(positions);
+
+    // Expand base indices to N taps with mode-specific offsets
+    auto indices = replicate_Nx_with_offsets<N>(base, offsets);
+
+    // Fraction: pos - floor(pos)
+    auto fracs      = positions - simd::block_cast<float>(base);
+    auto fracs_Nx   = replicate_Nx<N>(fracs);
+
+    return std::make_tuple(indices, fracs_Nx);
+}
+
+// ── Fused Horner fold: evaluate interpolation as polynomial in t directly on values ──
+
+// interp_fold_1d: given N loaded tap values (concatenated) and fraction t,
+// evaluate the interpolation polynomial in Horner form.
+// This avoids materializing separate weight vectors.
+template <interp_mode mode, typename T, size_t rows_Nx, size_t cols, axis ax>
+__attribute__((always_inline)) constexpr auto interp_fold_1d(
+    const simd::block<T, rows_Nx, cols, ax>& values_Nx,
+    const simd::block<T, rows_Nx, cols, ax>& fracs_Nx)
+{
+    constexpr size_t N    = tap_count_v<mode>;
+    constexpr size_t rows = rows_Nx / N;
+    static_assert(rows_Nx == rows * N);
+
+    // Extract the base fraction (first slice — all N copies are identical)
+    auto t = fracs_Nx.template slice<rows, cols>(0, 0);
+
+    if constexpr (mode == interp_mode::none)
+    {
+        // Single tap: just return the value
+        return values_Nx.template slice<rows, cols>(0, 0);
+    }
+    else if constexpr (mode == interp_mode::linear)
+    {
+        // Two taps a,b: result = a + (b - a) * t  (Horner: polynomial(t, b-a, a))
+        auto a = values_Nx.template slice<rows, cols>(0, 0);
+        auto b = values_Nx.template slice<rows, cols>(rows, 0);
+        return a + (b - a) * t;
+    }
+    else if constexpr (mode == interp_mode::cubic)
+    {
+        // Four taps a,b,c,d: Catmull-Rom
+        // P(t) = 0.5 * (2b + (-a+c)*t + (2a-5b+4c-d)*t² + (-a+3b-3c+d)*t³)
+        // Horner: 0.5 * (((-a+3b-3c+d)*t + (2a-5b+4c-d))*t + (-a+c))*t + 2b)
+        auto a = values_Nx.template slice<rows, cols>(0, 0);
+        auto b = values_Nx.template slice<rows, cols>(rows, 0);
+        auto c = values_Nx.template slice<rows, cols>(rows * 2, 0);
+        auto d = values_Nx.template slice<rows, cols>(rows * 3, 0);
+
+        // Horner: 0.5 * (((-a+3b-3c+d)*t + (2a-5b+4c-d))*t + (-a+c))*t + 2b)
+        auto c3 = b * T(3) - a - c * T(3) + d;
+        auto c2 = a + a - b * T(5) + c * T(4) - d;
+        auto c1 = c - a;
+        auto c0 = b + b;
+        auto result = ((c3 * t + c2) * t + c1) * t + c0;
+        result = result * T(0.5);
+
+        return result;
+    }
 }
 
 } // namespace phs::interpolation

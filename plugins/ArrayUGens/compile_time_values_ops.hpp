@@ -16,7 +16,7 @@ concept is_zero = requires {
         return apply_values<[](auto&& a, auto&& b)                                                                                         \
                             {                                                                                                              \
                                 return a op_symbol b;                                                                                      \
-                            }>(std::forward<lhs_t>(lhs), std::forward<rhs_t>(rhs));                                                        \
+                            }>(fwd(lhs), fwd(rhs));                                                                                        \
     }
 
 namespace phs

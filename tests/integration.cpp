@@ -23,11 +23,11 @@ TEST_CASE("SIMD Graph Integration", "[integration][simd][graph]")
         std::iota(test_data.begin(), test_data.end(), 1.0f);
 
         // Create a simple computation graph
-        constexpr auto input_a = make_node(cv<0>); // Will read from SIMD
-        constexpr auto input_b = make_node(cv<1>); // Will read from SIMD
-        constexpr auto output  = make_node(cv<0>, input_a, input_b); // Will add inputs
-
-        constexpr auto graph = make_graph(output);
+        constexpr auto graph = make_graph([]() consteval {
+            auto input_a = make_node(cv<0>); // Will read from SIMD
+            auto input_b = make_node(cv<1>); // Will read from SIMD
+            return make_node(cv<0>, input_a, input_b); // Will add inputs
+        });
 
         // SIMD block operations integrated with graph
         auto block     = block_memory<float>::make(test_data.data(), cv<0>, cv<4>, cv<4>, cv<4>, cv<1>);
@@ -61,12 +61,12 @@ TEST_CASE("Meta-Iterator Graph Integration", "[integration][meta_iterator][graph
         std::iota(audio_buffer.begin(), audio_buffer.end(), 1.0f);
 
         // Create a graph representing audio processing pipeline
-        constexpr auto input  = make_node(cv<0>);
-        constexpr auto gain   = make_node(cv<2>, input); // 2x gain
-        constexpr auto filter = make_node(cv<0>, gain); // Filter stage
-        constexpr auto output = make_node(cv<0>, filter); // Output stage
-
-        constexpr auto processing_graph = make_graph(output);
+        constexpr auto processing_graph = make_graph([]() consteval {
+            auto input  = make_node(cv<0>);
+            auto gain   = make_node(cv<2>, input); // 2x gain
+            auto filter = make_node(cv<0>, gain); // Filter stage
+            return make_node(cv<0>, filter); // Output stage
+        });
 
         // Meta-iterator that follows graph structure
         float processed_sum = 0.0f;
@@ -114,12 +114,12 @@ TEST_CASE("Complex Graph with SIMD Operations", "[integration][complex]")
         std::iota(input_data.begin(), input_data.end(), 1.0f);
 
         // Create diamond computation graph
-        constexpr auto source       = make_node(cv<0>);
-        constexpr auto left_branch  = make_node(cv<1>, source); // Multiply by 2
-        constexpr auto right_branch = make_node(cv<2>, source); // Add 10
-        constexpr auto convergence  = make_node(cv<0>, left_branch, right_branch);
-
-        constexpr auto diamond_graph = make_graph(convergence);
+        constexpr auto diamond_graph = make_graph([]() consteval {
+            auto source       = make_node(cv<0>);
+            auto left_branch  = make_node(cv<1>, source); // Multiply by 2
+            auto right_branch = make_node(cv<2>, source); // Add 10
+            return make_node(cv<0>, left_branch, right_branch);
+        });
 
         float total_result = 0.0f;
 

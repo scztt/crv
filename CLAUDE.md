@@ -77,6 +77,46 @@ clang-format -i plugins/ArrayUGens/*.cpp plugins/ArrayUGens/*.hpp
 3. Buffer parameters can be either single values or arrays (determined at runtime)
 4. Audio processing uses vectorized operations via KFR wherever possible
 
+## Assembly Analysis
+
+The `asm` build target compiles designated source files with `-O3` and dumps readable disassembly for the functions you care about.
+
+**Build and view:**
+```bash
+cmake --build cmake-build-Debug --target asm
+# Output: cmake-build-Debug/asm/window_assembly.s, interpolation_assembly.s, etc.
+```
+
+**How it works:**
+- `asm_bin` is a real executable target compiled with `-O3 -march=native` plus vectorization flags, so the codegen matches production quality.
+- After linking, `cmake/dump_asm.sh` runs `llvm-objdump` on each `.o` file, filtering to only **global function symbols** (`g     F` in the symbol table). This excludes the thousands of template instantiations and keeps only your `extern "C"` / `extern __attribute__((noinline))` test functions.
+- Output is demangled via `llvm-cxxfilt`, so C++ function names are readable.
+- Vectorization diagnostics (`-Rpass=loop-vectorize`, `-Rpass-missed=loop-vectorize`) print during compilation, showing which loops were/weren't vectorized.
+
+**Writing an assembly test file:**
+
+1. Create `tests/my_assembly.cpp`.
+2. Write functions using `extern "C" __attribute__((noinline))` so they get clean symbol names and aren't inlined away:
+   ```cpp
+   extern "C" __attribute__((noinline))
+   simd::block<float, 1, 16, axis::col> my_func(float param) {
+       // ... graph evaluation or SIMD code ...
+   }
+   ```
+3. Add a Catch2 `TEST_CASE` in the same file to verify correctness (the `asm_bin` target links Catch2).
+4. Register the file in `CMakeLists.txt`:
+   - Add to `asm_bin`'s source list: `tests/my_assembly.cpp`
+   - Add the stem to `ASM_SOURCE_STEMS`: `set(ASM_SOURCE_STEMS window_assembly interpolation_assembly my_assembly)`
+
+**What to look for in the output:**
+- `bl` instructions = library function calls (e.g. `cosf`, `fmodf`) — these break vectorization.
+- NEON SIMD instructions (`fmul.4s`, `fadd.4s`, `frintm.4s`, `fabs.4s`) = good, fully vectorized.
+- Compare instruction counts between reference/graph/manual implementations to verify zero-overhead abstraction.
+
+**Existing assembly test files:**
+- `tests/window_assembly.cpp`: Hann (reference, manual SIMD, graph, graph-fast) and triangular (reference, manual SIMD, graph) window functions.
+- `tests/interpolation_assembly.cpp`: Naive vs SIMD interpolation at different chunk sizes.
+
 ## Key Files for Understanding
 
 - `plugins/ArrayUGens/Workflow.md`: Documents the UGen processing pipeline

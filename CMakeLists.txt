@@ -159,6 +159,7 @@ add_executable(tests
     tests/window_function_tests.cpp
     tests/window_assembly.cpp
     tests/interpolation_correctness.cpp
+    tests/pipe_syntax_tests.cpp
 )
 
 target_include_directories(tests PRIVATE tests/)

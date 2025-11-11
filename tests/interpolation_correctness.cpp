@@ -8,6 +8,7 @@
 
 using namespace phs;
 using Catch::Approx;
+using interpolation::interp_mode;
 
 // ============================================================================
 //  Test data: sine wave buffer (deterministic, smooth, exercises interpolation)
@@ -85,19 +86,15 @@ __attribute__((noinline)) void resample_naive_cubic(const float* buf, size_t buf
 }
 
 // ============================================================================
-//  Graph-based 1D resamplers (linear and cubic)
-//
-//  Buffer laid out as block_memory with row_stride=0 (1D mode).
-//  col_offset = output sample index, cols_f = rate.
-//  Output sample j reads from source position j * rate.
+//  Graph-based 1D resamplers using generalized interpolation
 // ============================================================================
 
 template <size_t simd_cols>
-void resample_graph_linear(const float* buf, size_t buf_len, float rate, float* out, size_t out_len)
+void resample_gen_linear_1d(const float* buf, size_t buf_len, float rate, float* out, size_t out_len)
 {
     const auto memory = block_memory<float>::make(buf, cv<0>, cv<2u>, static_cast<unsigned>(buf_len), cv<0u>, cv<1u>);
 
-    auto graph = create_linear_interpolation_graph<float, simd_cols>();
+    auto graph = create_interp_graph<float, simd_cols, interp_mode::linear, interp_mode::none, 1, AUDIO_WIDTH>();
 
     size_t processed = 0;
     while (processed < out_len)
@@ -117,11 +114,11 @@ void resample_graph_linear(const float* buf, size_t buf_len, float rate, float* 
 }
 
 template <size_t simd_cols>
-void resample_graph_cubic(const float* buf, size_t buf_len, float rate, float* out, size_t out_len)
+void resample_gen_cubic_1d(const float* buf, size_t buf_len, float rate, float* out, size_t out_len)
 {
     const auto memory = block_memory<float>::make(buf, cv<0>, cv<2u>, static_cast<unsigned>(buf_len), cv<0u>, cv<1u>);
 
-    auto graph = create_cubic_interpolation_graph<float, simd_cols>();
+    auto graph = create_interp_cubic_1d<float, simd_cols>();
 
     size_t processed = 0;
     while (processed < out_len)
@@ -141,50 +138,10 @@ void resample_graph_cubic(const float* buf, size_t buf_len, float rate, float* o
 }
 
 // ============================================================================
-//  Moved from interpolation_benchmarks.cpp: 2D bilinear correctness
+//  2D test data
 // ============================================================================
 
-TEST_CASE("Interpolation correctness: SIMD matches naive (2D bilinear)", "[interpolation][correctness]")
-{
-    constexpr size_t TEST_SIZE = 64;
-    auto test_data             = std::make_unique<float[]>(TEST_SIZE);
-    auto test_data_out_naive   = std::make_unique<float[]>(TEST_SIZE);
-    auto test_data_out_simd_1  = std::make_unique<float[]>(TEST_SIZE);
-    auto test_data_out_simd_2  = std::make_unique<float[]>(TEST_SIZE);
-    auto test_data_out_simd_4  = std::make_unique<float[]>(TEST_SIZE);
-    auto test_data_out_simd_16 = std::make_unique<float[]>(TEST_SIZE);
-
-    for (size_t i = 0; i < TEST_SIZE; ++i)
-        test_data[i] = static_cast<float>(i) * 0.1f;
-
-    constexpr size_t SAMPLE_COUNT = 64;
-    constexpr float FACTOR        = 1.0;
-
-    std::span<const float> input_span{ test_data.get(), TEST_SIZE };
-    std::span<float> output_naive{ test_data_out_naive.get(), TEST_SIZE };
-    std::span<float> output_simd_1{ test_data_out_simd_1.get(), TEST_SIZE };
-    std::span<float> output_simd_2{ test_data_out_simd_2.get(), TEST_SIZE };
-    std::span<float> output_simd_4{ test_data_out_simd_4.get(), TEST_SIZE };
-    std::span<float> output_simd_16{ test_data_out_simd_16.get(), TEST_SIZE };
-
-    naive_interpolation_throughput(input_span, output_naive, SAMPLE_COUNT, FACTOR);
-    benchmark_simd_throughput(input_span, output_simd_1, SAMPLE_COUNT, FACTOR, cv<1u>);
-    benchmark_simd_throughput(input_span, output_simd_2, SAMPLE_COUNT, FACTOR, cv<2u>);
-    benchmark_simd_throughput(input_span, output_simd_4, SAMPLE_COUNT, FACTOR, cv<4u>);
-    benchmark_simd_throughput(input_span, output_simd_16, SAMPLE_COUNT, FACTOR, cv<16u>);
-
-    constexpr auto compare = [](auto a, auto b)
-    {
-        float difference = 0.0;
-        for (size_t i = 0; i < SAMPLE_COUNT; ++i)
-            difference += std::abs(a[i] - b[i]);
-        return difference;
-    };
-    CHECK(compare(test_data_out_naive.get(), test_data_out_simd_1.get()) < 1e-5);
-    CHECK(compare(test_data_out_naive.get(), test_data_out_simd_2.get()) < 1e-5);
-    CHECK(compare(test_data_out_naive.get(), test_data_out_simd_4.get()) < 1e-5);
-    CHECK(compare(test_data_out_naive.get(), test_data_out_simd_16.get()) < 1e-5);
-}
+static const auto bicubic_audio_data = create_test_audio_data();
 
 // ============================================================================
 //  Linear 1D resampling correctness tests
@@ -195,7 +152,7 @@ TEST_CASE("Linear resample - rate 1.0 reproduces input exactly", "[interpolation
     constexpr size_t N = 64;
     alignas(64) float out[N];
 
-    resample_graph_linear<16>(sine_buf.data(), SINE_BUF_SIZE, 1.0f, out, N);
+    resample_gen_linear_1d<16>(sine_buf.data(), SINE_BUF_SIZE, 1.0f, out, N);
 
     for (size_t i = 0; i < N; ++i)
     {
@@ -210,7 +167,7 @@ TEST_CASE("Linear resample - rate 1.0 graph matches naive", "[interpolation][res
     alignas(64) float out_graph[N];
     alignas(64) float out_naive[N];
 
-    resample_graph_linear<16>(sine_buf.data(), SINE_BUF_SIZE, 1.0f, out_graph, N);
+    resample_gen_linear_1d<16>(sine_buf.data(), SINE_BUF_SIZE, 1.0f, out_graph, N);
     resample_naive_linear(sine_buf.data(), SINE_BUF_SIZE, 0.0f, 1.0f, out_naive, N);
 
     for (size_t i = 0; i < N; ++i)
@@ -226,7 +183,7 @@ TEST_CASE("Linear resample - rate 0.5 (upsample 2x)", "[interpolation][resample]
     alignas(64) float out_graph[N];
     alignas(64) float out_naive[N];
 
-    resample_graph_linear<16>(sine_buf.data(), SINE_BUF_SIZE, 0.5f, out_graph, N);
+    resample_gen_linear_1d<16>(sine_buf.data(), SINE_BUF_SIZE, 0.5f, out_graph, N);
     resample_naive_linear(sine_buf.data(), SINE_BUF_SIZE, 0.0f, 0.5f, out_naive, N);
 
     SECTION("matches naive reference")
@@ -255,7 +212,7 @@ TEST_CASE("Linear resample - rate 2.0 (downsample 2x)", "[interpolation][resampl
     alignas(64) float out_graph[N];
     alignas(64) float out_naive[N];
 
-    resample_graph_linear<16>(sine_buf.data(), SINE_BUF_SIZE, 2.0f, out_graph, N);
+    resample_gen_linear_1d<16>(sine_buf.data(), SINE_BUF_SIZE, 2.0f, out_graph, N);
     resample_naive_linear(sine_buf.data(), SINE_BUF_SIZE, 0.0f, 2.0f, out_naive, N);
 
     SECTION("matches naive reference")
@@ -281,24 +238,6 @@ TEST_CASE("Linear resample - rate 2.0 (downsample 2x)", "[interpolation][resampl
     }
 }
 
-TEST_CASE("Linear resample - concatenation across chunk sizes", "[interpolation][resample][linear]")
-{
-    constexpr size_t N   = 64;
-    constexpr float rate = 0.7f;
-
-    alignas(64) float out_16[N];
-    alignas(64) float out_4[N];
-
-    resample_graph_linear<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_16, N);
-    resample_graph_linear<4>(sine_buf.data(), SINE_BUF_SIZE, rate, out_4, N);
-
-    for (size_t i = 0; i < N; ++i)
-    {
-        CAPTURE(i);
-        CHECK(out_16[i] == Approx(out_4[i]).margin(1e-6f));
-    }
-}
-
 TEST_CASE("Linear resample - various rates match naive", "[interpolation][resample][linear]")
 {
     constexpr size_t N = 48;
@@ -309,7 +248,7 @@ TEST_CASE("Linear resample - various rates match naive", "[interpolation][resamp
         alignas(64) float out_graph[N];
         alignas(64) float out_naive[N];
 
-        resample_graph_linear<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_graph, N);
+        resample_gen_linear_1d<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_graph, N);
         resample_naive_linear(sine_buf.data(), SINE_BUF_SIZE, 0.0f, rate, out_naive, N);
 
         for (size_t i = 0; i < N; ++i)
@@ -332,9 +271,9 @@ TEST_CASE("Linear resample - SIMD width independence", "[interpolation][resample
     alignas(64) float out_4[N];
     alignas(64) float out_16[N];
 
-    resample_graph_linear<1>(sine_buf.data(), SINE_BUF_SIZE, rate, out_1, N);
-    resample_graph_linear<4>(sine_buf.data(), SINE_BUF_SIZE, rate, out_4, N);
-    resample_graph_linear<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_16, N);
+    resample_gen_linear_1d<1>(sine_buf.data(), SINE_BUF_SIZE, rate, out_1, N);
+    resample_gen_linear_1d<4>(sine_buf.data(), SINE_BUF_SIZE, rate, out_4, N);
+    resample_gen_linear_1d<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_16, N);
 
     for (size_t i = 0; i < N; ++i)
     {
@@ -353,12 +292,9 @@ TEST_CASE("Cubic resample - rate 1.0 reproduces input at integer positions", "[i
     constexpr size_t N = 60;
     alignas(64) float out[N];
 
-    // Start at 1 to avoid boundary (tap p-1 at index 0 would be -1)
-    // The graph uses block_memory clamping, but naive clamps at idx=1
-    resample_graph_cubic<16>(sine_buf.data(), SINE_BUF_SIZE, 1.0f, out, N);
+    resample_gen_cubic_1d<16>(sine_buf.data(), SINE_BUF_SIZE, 1.0f, out, N);
 
     // Catmull-Rom passes through control points at integer positions
-    // Skip first sample (boundary effects from p-1 tap) and check from index 1 onwards
     for (size_t i = 1; i < N; ++i)
     {
         CAPTURE(i);
@@ -372,7 +308,7 @@ TEST_CASE("Cubic resample - rate 1.0 graph matches naive", "[interpolation][resa
     alignas(64) float out_graph[N];
     alignas(64) float out_naive[N];
 
-    resample_graph_cubic<16>(sine_buf.data(), SINE_BUF_SIZE, 1.0f, out_graph, N);
+    resample_gen_cubic_1d<16>(sine_buf.data(), SINE_BUF_SIZE, 1.0f, out_graph, N);
     resample_naive_cubic(sine_buf.data(), SINE_BUF_SIZE, 0.0f, 1.0f, out_naive, N);
 
     // Skip boundaries where clamping behavior may differ
@@ -389,12 +325,11 @@ TEST_CASE("Cubic resample - rate 0.5 (upsample 2x)", "[interpolation][resample][
     alignas(64) float out_graph[N];
     alignas(64) float out_naive[N];
 
-    resample_graph_cubic<16>(sine_buf.data(), SINE_BUF_SIZE, 0.5f, out_graph, N);
+    resample_gen_cubic_1d<16>(sine_buf.data(), SINE_BUF_SIZE, 0.5f, out_graph, N);
     resample_naive_cubic(sine_buf.data(), SINE_BUF_SIZE, 0.0f, 0.5f, out_naive, N);
 
     SECTION("matches naive reference (interior)")
     {
-        // Skip first few and last few due to boundary clamping
         for (size_t i = 4; i < N - 4; ++i)
         {
             CAPTURE(i);
@@ -419,7 +354,7 @@ TEST_CASE("Cubic resample - rate 2.0 (downsample 2x)", "[interpolation][resample
     alignas(64) float out_graph[N];
     alignas(64) float out_naive[N];
 
-    resample_graph_cubic<16>(sine_buf.data(), SINE_BUF_SIZE, 2.0f, out_graph, N);
+    resample_gen_cubic_1d<16>(sine_buf.data(), SINE_BUF_SIZE, 2.0f, out_graph, N);
     resample_naive_cubic(sine_buf.data(), SINE_BUF_SIZE, 0.0f, 2.0f, out_naive, N);
 
     SECTION("matches naive reference (interior)")
@@ -453,8 +388,8 @@ TEST_CASE("Cubic resample - concatenation across chunk sizes", "[interpolation][
     alignas(64) float out_16[N];
     alignas(64) float out_4[N];
 
-    resample_graph_cubic<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_16, N);
-    resample_graph_cubic<4>(sine_buf.data(), SINE_BUF_SIZE, rate, out_4, N);
+    resample_gen_cubic_1d<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_16, N);
+    resample_gen_cubic_1d<4>(sine_buf.data(), SINE_BUF_SIZE, rate, out_4, N);
 
     for (size_t i = 0; i < N; ++i)
     {
@@ -473,32 +408,7 @@ TEST_CASE("Cubic resample - various rates match naive", "[interpolation][resampl
         alignas(64) float out_graph[N];
         alignas(64) float out_naive[N];
 
-        resample_graph_cubic<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_graph, N);
-        resample_naive_cubic(sine_buf.data(), SINE_BUF_SIZE, 0.0f, rate, out_naive, N);
-
-        // Check interior samples (skip boundaries where clamping differs)
-        for (size_t i = 0; i < N; ++i)
-        {
-            float pos = static_cast<float>(i) * rate;
-            if (pos < 1.0f || pos >= static_cast<float>(SINE_BUF_SIZE - 3))
-                continue;
-            CAPTURE(rate, i, pos);
-            CHECK(out_graph[i] == Approx(out_naive[i]).margin(1e-4f));
-        }
-    }
-}
-
-TEST_CASE("Cubic resample - non-uniform rates match naive", "[interpolation][resample][cubic]")
-{
-    constexpr size_t N = 40;
-    float rates[]      = { 1.37f, 0.618f, 0.7854f, 2.718f, 0.4321f };
-
-    for (float rate : rates)
-    {
-        alignas(64) float out_graph[N];
-        alignas(64) float out_naive[N];
-
-        resample_graph_cubic<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_graph, N);
+        resample_gen_cubic_1d<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_graph, N);
         resample_naive_cubic(sine_buf.data(), SINE_BUF_SIZE, 0.0f, rate, out_naive, N);
 
         for (size_t i = 0; i < N; ++i)
@@ -521,9 +431,9 @@ TEST_CASE("Cubic resample - SIMD width independence", "[interpolation][resample]
     alignas(64) float out_4[N];
     alignas(64) float out_16[N];
 
-    resample_graph_cubic<1>(sine_buf.data(), SINE_BUF_SIZE, rate, out_1, N);
-    resample_graph_cubic<4>(sine_buf.data(), SINE_BUF_SIZE, rate, out_4, N);
-    resample_graph_cubic<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_16, N);
+    resample_gen_cubic_1d<1>(sine_buf.data(), SINE_BUF_SIZE, rate, out_1, N);
+    resample_gen_cubic_1d<4>(sine_buf.data(), SINE_BUF_SIZE, rate, out_4, N);
+    resample_gen_cubic_1d<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_16, N);
 
     for (size_t i = 0; i < N; ++i)
     {
@@ -535,18 +445,15 @@ TEST_CASE("Cubic resample - SIMD width independence", "[interpolation][resample]
 
 TEST_CASE("Cubic vs linear: cubic is more accurate for smooth signals", "[interpolation][resample][cubic]")
 {
-    // For a sine wave, cubic interpolation should be closer to the true sin() value
-    // than linear interpolation at fractional positions
     constexpr size_t N   = 40;
-    constexpr float rate = 0.7f; // Non-integer rate forces interpolation at fractional positions
+    constexpr float rate = 0.7f;
 
     alignas(64) float out_linear[N];
     alignas(64) float out_cubic[N];
 
-    resample_graph_linear<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_linear, N);
-    resample_graph_cubic<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_cubic, N);
+    resample_gen_linear_1d<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_linear, N);
+    resample_gen_cubic_1d<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out_cubic, N);
 
-    // Compute ground truth: sin at exact fractional positions
     float linear_error = 0.0f;
     float cubic_error  = 0.0f;
     size_t count       = 0;
@@ -557,7 +464,6 @@ TEST_CASE("Cubic vs linear: cubic is more accurate for smooth signals", "[interp
         if (pos < 1.0f || pos >= static_cast<float>(SINE_BUF_SIZE - 3))
             continue;
 
-        // True value at this position
         float true_val = static_cast<float>(std::sin(2.0 * M_PI * static_cast<double>(pos) / static_cast<double>(SINE_BUF_SIZE)));
 
         linear_error += std::abs(out_linear[i] - true_val);
@@ -570,61 +476,174 @@ TEST_CASE("Cubic vs linear: cubic is more accurate for smooth signals", "[interp
 }
 
 // ============================================================================
-//  Benchmarks (behind flag)
+//  Bicubic (2D) correctness tests
 // ============================================================================
 
-#ifdef ENABLE_BENCHMARKS
-
-#include <catch2/benchmark/catch_benchmark.hpp>
-
-TEST_CASE("Resample benchmarks: linear naive vs graph", "[interpolation][resample][linear][benchmark]")
+TEST_CASE("Bicubic 2D - gen matches naive at rate 1.0", "[interpolation][resample][bicubic]")
 {
-    constexpr size_t N   = 1024;
-    constexpr float rate = 1.122f;
-    alignas(64) float out[N];
+    constexpr size_t N = 256;
+    auto out_naive     = std::make_unique<float[]>(N);
+    auto out_gen       = std::make_unique<float[]>(N);
 
-    BENCHMARK("Naive scalar linear 1D")
-    {
-        resample_naive_linear(sine_buf.data(), SINE_BUF_SIZE, 0.0f, rate, out, N);
-        return out[N / 2];
-    };
+    std::span<const float> input_span{ bicubic_audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
 
-    BENCHMARK("Graph linear 1D (chunk=4)")
-    {
-        resample_graph_linear<4>(sine_buf.data(), SINE_BUF_SIZE, rate, out, N);
-        return out[N / 2];
-    };
+    naive_bicubic_interpolation_throughput(input_span, { out_naive.get(), N }, N, 1.0f);
+    benchmark_gen_interp_throughput<interp_mode::cubic, interp_mode::cubic>(input_span, { out_gen.get(), N }, N, 1.0f, cv<4u>);
 
-    BENCHMARK("Graph linear 1D (chunk=16)")
+    for (size_t i = 0; i < N; ++i)
     {
-        resample_graph_linear<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out, N);
-        return out[N / 2];
-    };
+        CAPTURE(i);
+        CHECK(out_gen[i] == Approx(out_naive[i]).margin(1e-4f));
+    }
 }
 
-TEST_CASE("Resample benchmarks: cubic naive vs graph", "[interpolation][resample][cubic][benchmark]")
+TEST_CASE("Bicubic 2D - gen matches naive at various rates", "[interpolation][resample][bicubic]")
 {
-    constexpr size_t N   = 1024;
-    constexpr float rate = 1.122f;
-    alignas(64) float out[N];
+    constexpr size_t N = 128;
+    float rates[]      = { 0.5f, 0.75f, 1.0f, 1.122f, 1.5f, 2.0f };
 
-    BENCHMARK("Naive scalar cubic 1D")
-    {
-        resample_naive_cubic(sine_buf.data(), SINE_BUF_SIZE, 0.0f, rate, out, N);
-        return out[N / 2];
-    };
+    std::span<const float> input_span{ bicubic_audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
 
-    BENCHMARK("Graph cubic 1D (chunk=4)")
+    for (float rate : rates)
     {
-        resample_graph_cubic<4>(sine_buf.data(), SINE_BUF_SIZE, rate, out, N);
-        return out[N / 2];
-    };
+        auto out_naive = std::make_unique<float[]>(N);
+        auto out_gen   = std::make_unique<float[]>(N);
 
-    BENCHMARK("Graph cubic 1D (chunk=16)")
-    {
-        resample_graph_cubic<16>(sine_buf.data(), SINE_BUF_SIZE, rate, out, N);
-        return out[N / 2];
-    };
+        naive_bicubic_interpolation_throughput(input_span, { out_naive.get(), N }, N, rate);
+        benchmark_gen_interp_throughput<interp_mode::cubic, interp_mode::cubic>(input_span, { out_gen.get(), N }, N, rate, cv<4u>);
+
+        for (size_t i = 0; i < N; ++i)
+        {
+            CAPTURE(rate, i);
+            CHECK(out_gen[i] == Approx(out_naive[i]).margin(1e-3f));
+        }
+    }
 }
 
-#endif // ENABLE_BENCHMARKS
+TEST_CASE("Bicubic 2D - SIMD width independence", "[interpolation][resample][bicubic]")
+{
+    constexpr size_t N   = 64;
+    constexpr float rate = 1.122f;
+
+    std::span<const float> input_span{ bicubic_audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+
+    auto out_1  = std::make_unique<float[]>(N);
+    auto out_4  = std::make_unique<float[]>(N);
+    auto out_16 = std::make_unique<float[]>(N);
+
+    benchmark_gen_interp_throughput<interp_mode::cubic, interp_mode::cubic>(input_span, { out_1.get(), N }, N, rate, cv<1u>);
+    benchmark_gen_interp_throughput<interp_mode::cubic, interp_mode::cubic>(input_span, { out_4.get(), N }, N, rate, cv<4u>);
+    benchmark_gen_interp_throughput<interp_mode::cubic, interp_mode::cubic>(input_span, { out_16.get(), N }, N, rate, cv<16u>);
+
+    for (size_t i = 0; i < N; ++i)
+    {
+        CAPTURE(i);
+        CHECK(out_1[i] == Approx(out_4[i]).margin(1e-4f));
+        CHECK(out_1[i] == Approx(out_16[i]).margin(1e-4f));
+    }
+}
+
+// ============================================================================
+//  Bilinear (2D) correctness tests
+// ============================================================================
+
+TEST_CASE("Bilinear 2D - gen matches naive at various rates", "[interpolation][resample][bilinear]")
+{
+    constexpr size_t N = 128;
+    float rates[]      = { 0.5f, 1.0f, 1.122f, 2.0f };
+
+    std::span<const float> input_span{ bicubic_audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+
+    for (float rate : rates)
+    {
+        auto out_gen   = std::make_unique<float[]>(N);
+        auto out_naive = std::make_unique<float[]>(N);
+
+        benchmark_gen_interp_throughput<interp_mode::linear, interp_mode::linear>(input_span, { out_gen.get(), N }, N, rate, cv<4u>);
+        naive_interpolation_throughput(input_span, { out_naive.get(), N }, N, rate);
+
+        for (size_t i = 0; i < N; ++i)
+        {
+            CAPTURE(rate, i);
+            CHECK(out_gen[i] == Approx(out_naive[i]).margin(1e-4f));
+        }
+    }
+}
+
+// ============================================================================
+//  Cubic+Linear (2D) correctness tests
+// ============================================================================
+
+TEST_CASE("Cubic+linear matches naive scalar reference", "[interpolation][resample][cubic_linear]")
+{
+    constexpr size_t N = 128;
+    float rates[]      = { 0.5f, 1.0f, 1.122f, 2.0f };
+
+    std::span<const float> input_span{ bicubic_audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+
+    for (float rate : rates)
+    {
+        auto out_gen   = std::make_unique<float[]>(N);
+        auto out_naive = std::make_unique<float[]>(N);
+
+        benchmark_gen_interp_throughput<interp_mode::cubic, interp_mode::linear>(input_span, { out_gen.get(), N }, N, rate, cv<4u>);
+        naive_cubic_linear_interpolation_throughput(input_span, { out_naive.get(), N }, N, rate);
+
+        for (size_t i = 0; i < N; ++i)
+        {
+            CAPTURE(rate, i);
+            CHECK(out_gen[i] == Approx(out_naive[i]).margin(1e-3f));
+        }
+    }
+}
+
+TEST_CASE("Cubic+linear - SIMD width independence", "[interpolation][resample][cubic_linear]")
+{
+    constexpr size_t N   = 64;
+    constexpr float rate = 1.122f;
+
+    std::span<const float> input_span{ bicubic_audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+
+    auto out_1  = std::make_unique<float[]>(N);
+    auto out_4  = std::make_unique<float[]>(N);
+    auto out_16 = std::make_unique<float[]>(N);
+
+    benchmark_gen_interp_throughput<interp_mode::cubic, interp_mode::linear>(input_span, { out_1.get(), N }, N, rate, cv<1u>);
+    benchmark_gen_interp_throughput<interp_mode::cubic, interp_mode::linear>(input_span, { out_4.get(), N }, N, rate, cv<4u>);
+    benchmark_gen_interp_throughput<interp_mode::cubic, interp_mode::linear>(input_span, { out_16.get(), N }, N, rate, cv<16u>);
+
+    for (size_t i = 0; i < N; ++i)
+    {
+        CAPTURE(i);
+        CHECK(out_1[i] == Approx(out_4[i]).margin(1e-4f));
+        CHECK(out_1[i] == Approx(out_16[i]).margin(1e-4f));
+    }
+}
+
+TEST_CASE("Cubic+linear is between bilinear and bicubic quality", "[interpolation][resample][cubic_linear]")
+{
+    constexpr size_t N   = 64;
+    constexpr float rate = 0.7f;
+
+    std::span<const float> input_span{ bicubic_audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+
+    auto out_bilinear  = std::make_unique<float[]>(N);
+    auto out_cubic_lin = std::make_unique<float[]>(N);
+    auto out_bicubic   = std::make_unique<float[]>(N);
+
+    benchmark_gen_interp_throughput<interp_mode::linear, interp_mode::linear>(input_span, { out_bilinear.get(), N }, N, rate, cv<4u>);
+    benchmark_gen_interp_throughput<interp_mode::cubic, interp_mode::linear>(input_span, { out_cubic_lin.get(), N }, N, rate, cv<4u>);
+    benchmark_gen_interp_throughput<interp_mode::cubic, interp_mode::cubic>(input_span, { out_bicubic.get(), N }, N, rate, cv<4u>);
+
+    float diff_vs_bilinear = 0.0f;
+    float diff_vs_bicubic  = 0.0f;
+    for (size_t i = 0; i < N; ++i)
+    {
+        diff_vs_bilinear += std::abs(out_cubic_lin[i] - out_bilinear[i]);
+        diff_vs_bicubic += std::abs(out_cubic_lin[i] - out_bicubic[i]);
+    }
+
+    CAPTURE(diff_vs_bilinear, diff_vs_bicubic);
+    CHECK(diff_vs_bilinear > 1e-3f);
+    CHECK(diff_vs_bicubic > 1e-3f);
+}

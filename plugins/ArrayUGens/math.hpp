@@ -86,7 +86,7 @@ constexpr auto clamp = [](auto value, auto min_val, auto max_val)
 
 constexpr auto fmodf = [](auto x, auto y)
 {
-    if constexpr (simd::is_block<std::remove_cvref_t<decltype(x)>>)
+    if constexpr (simd::is_block<decltype(x)>)
     {
         return simd::for_each(
             x,
@@ -109,7 +109,7 @@ constexpr auto fmodf = [](auto x, auto y)
 
 constexpr auto abs = [](auto x)
 {
-    if constexpr (simd::is_block<std::remove_cvref_t<decltype(x)>>)
+    if constexpr (simd::is_block<decltype(x)>)
     {
         return simd::for_each(
             x,

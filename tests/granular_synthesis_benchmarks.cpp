@@ -79,13 +79,13 @@ __attribute__((noinline)) auto create_granular_synthesis_graph()
     // Function 1: Convert floating point positions to integer indices and fractions
     constexpr auto interpolation = n::compute_interpolation_indices(row_indices, col_indices);
     const auto [corrected_row_idx_block, corrected_col_idx_block, corrected_row_frac_block, corrected_col_frac_block] =
-        n::decompose<4>(interpolation);
+        n::decompose(interpolation, cv<4>);
 
     // Load all the values we need using the computed indices
     constexpr auto values = n::load_n(n::input(inputs::audio_in), corrected_row_idx_block, corrected_col_idx_block);
 
     // Function 2: Fold the values back using bilinear interpolation
-    constexpr auto result = n::bilinear_fold<1, simd_cols>(values, corrected_row_frac_block, corrected_col_frac_block);
+    constexpr auto result = n::bilinear_fold(values, corrected_row_frac_block, corrected_col_frac_block, cv<1>, cv<simd_cols>);
 
     return make_graph(result);
 }

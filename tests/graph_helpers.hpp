@@ -12,14 +12,14 @@ struct apply_options
 {
     template <typename T>
         requires(digraph::is_node_with_options<T>)
-    auto operator()(T value, auto...) const
+    constexpr auto operator()(T value, auto...) const
     {
         return value.template make<options>();
     }
 
     template <typename T>
         requires(!digraph::is_node_with_options<T>)
-    auto operator()(T value, auto...) const
+    constexpr auto operator()(T value, auto...) const
     {
         return value;
     }

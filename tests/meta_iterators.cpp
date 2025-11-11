@@ -355,22 +355,22 @@ TEST_CASE("Digraph node transformation", "[meta_iterator ][digraph][transform]")
     SECTION("Node value extraction and transformation")
     {
         // Create digraph nodes with lambda values
-        constexpr auto node_A = make_node(cv<42>); // Simple value
-        constexpr auto node_B = make_node(cv<100>, node_A); // Depends on A
+        constexpr auto A = make_node(cv<42>); // Simple value
+        constexpr auto B = make_node(cv<100>, A); // Depends on A
 
         // Verify basic graph structure
-        STATIC_CHECK(node_A.value == 42);
-        STATIC_CHECK(node_B.value == 100);
-        STATIC_CHECK(node_B.input_count == 1);
+        STATIC_CHECK(A.value == 42);
+        STATIC_CHECK(B.value == 100);
+        STATIC_CHECK(B.input_count == 1);
 
         // Test dependency collection
-        constexpr auto g = make_graph(node_B);
+        constexpr auto g = make_graph(B);
 
         STATIC_CHECK(g.size() == 2); // Should include both A and B
 
         std::cout << "\nDigraph structure verified:\n";
-        std::cout << "Node A value: " << node_A.value << "\n";
-        std::cout << "Node B value: " << node_B.value << " (depends on A)\n";
+        std::cout << "Node A value: " << A.value << "\n";
+        std::cout << "Node B value: " << B.value << " (depends on A)\n";
         std::cout << "Total dependencies: " << g.size() << "\n";
     }
 }

@@ -576,7 +576,7 @@ TEST_CASE("Subgraph performance")
         if constexpr (use_sine_approx)
         {
             constexpr auto phase = n::broadcast_mul(detuned_freqs, col_steps) / n::n(cv<44100.0>);
-            constexpr auto sig   = n::sin<math::sin_algo::fast>(n::pi() * phase);
+            constexpr auto sig   = n::sin_fast(n::pi() * phase);
             return sig;
         }
         else

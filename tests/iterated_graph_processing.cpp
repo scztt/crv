@@ -18,6 +18,7 @@
 #include <util/transformations.hpp>
 
 using namespace phs;
+using namespace digraph;
 
 constexpr auto simd_rows = 1;
 constexpr auto simd_cols = 4;
@@ -76,10 +77,13 @@ __attribute__((noinline)) auto test_reference_polynomial(auto inputs)
     asm volatile("" : "+m"(inputs) : : "memory");
     namespace n = nodes;
 
-    constexpr auto c     = n::cursor();
-    constexpr auto x     = n::steps<double>(n::property(c, props::col_offset), cv<1>, n::property(c, props::cols));
-    constexpr auto exact = (n::input(props::c3) * (x * x)) + (n::input(props::c2) * x) + n::input(props::c1);
-    const auto graph     = with_options<simd_rows, simd_cols>(make_graph(exact));
+    const auto graph = with_options<simd_rows, simd_cols>(make_graph(
+        []() consteval
+        {
+            auto c = n::cursor();
+            auto x = n::steps<double>(n::property(c, props::col_offset), cv<1>, n::property(c, props::cols));
+            return (n::input(props::c3) * (x * x)) + (n::input(props::c2) * x) + n::input(props::c1);
+        }));
 
     // PROCSS
     std::array<double, steps> result{};
@@ -102,10 +106,13 @@ __attribute__((noinline)) auto test_optimized_polynomial(auto inputs)
     asm volatile("" : "+m"(inputs) : : "memory");
     namespace n = nodes;
 
-    constexpr auto c    = n::cursor();
-    constexpr auto x    = n::steps<double>(n::property(c, props::col_offset), cv<1>, n::property(c, props::cols));
-    constexpr auto poly = n::polynomial(x, n::input(props::c3), n::input(props::c2), n::input(props::c1));
-    const auto graph    = with_options<simd_rows, simd_cols>(make_graph(poly));
+    const auto graph = with_options<simd_rows, simd_cols>(make_graph(
+        []() consteval
+        {
+            auto c = n::cursor();
+            auto x = n::steps<double>(n::property(c, props::col_offset), cv<1>, n::property(c, props::cols));
+            return n::polynomial(x, n::input(props::c3), n::input(props::c2), n::input(props::c1));
+        }));
 
     // PROCSS
     std::array<double, steps> result{};
@@ -128,10 +135,13 @@ __attribute__((noinline)) auto test_optimized_polynomial_simple(auto inputs)
     asm volatile("" : "+m"(inputs) : : "memory");
     namespace n = nodes;
 
-    constexpr auto c    = n::cursor();
-    constexpr auto x    = n::steps<double>(n::property(c, props::col_offset), cv<1>, n::property(c, props::cols));
-    constexpr auto poly = n::polynomial(x, n::input(props::c3), n::constant<0.0>());
-    const auto graph    = with_options<simd_rows, simd_cols>(make_graph(poly));
+    constexpr auto graph = with_options<simd_rows, simd_cols>(make_graph(
+        []() consteval
+        {
+            auto c = n::cursor();
+            auto x = n::steps<double>(n::property(c, props::col_offset), cv<1>, n::property(c, props::cols));
+            return n::polynomial(x, n::input(props::c3), n::constant<0.0>());
+        }));
 
     // PROCSS
     std::array<double, steps> result{};
@@ -154,10 +164,13 @@ __attribute__((noinline)) auto test_reference_polynomial_simple(auto inputs)
     asm volatile("" : "+m"(inputs) : : "memory");
     namespace n = nodes;
 
-    constexpr auto c    = n::cursor();
-    constexpr auto x    = n::steps<double>(n::property(c, props::col_offset), cv<1>, n::property(c, props::cols));
-    constexpr auto poly = x * n::input(props::c3);
-    const auto graph    = with_options<simd_rows, simd_cols>(make_graph(poly));
+    const auto graph = with_options<simd_rows, simd_cols>(make_graph(
+        []() consteval
+        {
+            auto c = n::cursor();
+            auto x = n::steps<double>(n::property(c, props::col_offset), cv<1>, n::property(c, props::cols));
+            return x * n::input(props::c3);
+        }));
 
     // PROCSS
     std::array<double, steps> result{};

@@ -118,24 +118,24 @@ concept is_property = requires { std::remove_cvref_t<T>::is_property; };
 template <is_cv_any T>
 constexpr auto unwrap_value_v = std::remove_cvref_t<T>::static_value;
 
-template <typename T, typename Tag>
-constexpr auto subproperty_cast(T&& value, Tag) -> decltype(auto)
+template <typename tag_t>
+constexpr auto subproperty_cast(auto&& value, tag_t) -> decltype(auto)
 {
-    using decayed_t = std::remove_cvref_t<T>;
+    using decayed_t = std::remove_cvref_t<decltype(value)>;
 
     if constexpr (is_property<decayed_t>)
     {
         using new_type = decayed_t::template as_subproperty_of<Tag{}>;
-        return static_cast<new_type>(std::forward<T>(value.untagged()));
+        return static_cast<new_type>(fwd(value.untagged()));
     }
     else if constexpr (is_aggregate_value<decayed_t>)
     {
         using new_type = decayed_t::properties_base_t::template as_subproperties_of<Tag{}>;
-        return static_cast<new_type>(std::forward<T>(value));
+        return static_cast<new_type>(fwd(value));
     }
     else
     {
-        return std::forward<T>(value);
+        return fwd(value);
     }
 }
 
@@ -173,23 +173,23 @@ constexpr auto unwrap_value(T&& value) -> decltype(auto)
 
     if constexpr (is_aggregate_value<decayed_t>)
     {
-        return std::forward<T>(value);
+        return fwd(value);
     }
     else if constexpr (is_property<decayed_t>)
     {
-        return unwrap_value(std::forward<T>(value).get());
+        return unwrap_value(fwd(value).get());
     }
     else if constexpr (is_cv_any<decayed_t>)
     {
-        return unwrap_value(std::forward<T>(value).get());
+        return unwrap_value(fwd(value).get());
     }
     else if constexpr (is_rv_any<decayed_t>)
     {
-        return unwrap_value(std::forward<T>(value).get());
+        return unwrap_value(fwd(value).get());
     }
     else
     {
-        return std::forward<T>(value);
+        return fwd(value);
     }
 }
 
@@ -404,11 +404,10 @@ struct callable_mixin
 {
     static constexpr auto is_callable_mixin = true;
 
-    template <typename... args_t>
-    constexpr auto operator()(args_t&&... args) const
+    constexpr auto operator()(auto&&... args) const
     {
         constexpr auto func = T::static_value;
-        return apply_values<func>(std::forward<args_t>(args)...);
+        return apply_values<func>(fwd(args)...);
     }
 };
 
@@ -875,7 +874,7 @@ constexpr auto apply_with_func(args_t const&... args)
     else
     {
         // NO values are c_values, so we just keep the "raw" value.
-        return func(std::forward<decltype(args)>(args)...);
+        return func(fwd(args)...);
     }
 }
 

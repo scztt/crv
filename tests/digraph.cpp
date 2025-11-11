@@ -49,12 +49,17 @@ TEST_CASE("Basic node construction with make_node", "[digraph][construction]")
 TEST_CASE("Graph construction with make_graph", "[digraph][construction]")
 {
     // Create a diamond-shaped graph: A -> B,C -> D
-    constexpr auto A = make_node(cv<100>);
-    constexpr auto B = make_node(cv<200>, A);
-    constexpr auto C = make_node(cv<300>, A);
-    constexpr auto D = make_node(cv<400>, B, C);
+    constexpr auto graph = make_graph(
+        []() consteval
+        {
+            // Create a small graph: A -> B,C -> D
+            auto A = make_node(cv<100>);
+            auto B = make_node(cv<200>, A);
+            auto C = make_node(cv<300>, A);
+            auto D = make_node(cv<400>, B, C);
 
-    constexpr auto graph = make_graph(D);
+            return D;
+        });
 
     // Verify graph contains all nodes
     STATIC_CHECK(graph.size() == 4);
@@ -67,12 +72,14 @@ TEST_CASE("Graph construction with make_graph", "[digraph][construction]")
 TEST_CASE("Linear chain graph", "[digraph][construction]")
 {
     // Create a linear chain: A -> B -> C -> D
-    constexpr auto A = make_node(cv<1>);
-    constexpr auto B = make_node(cv<2>, A);
-    constexpr auto C = make_node(cv<3>, B);
-    constexpr auto D = make_node(cv<4>, C);
-
-    constexpr auto graph = make_graph(D);
+    constexpr auto graph = make_graph(
+        []() consteval
+        {
+            auto A = make_node(cv<1>);
+            auto B = make_node(cv<2>, A);
+            auto C = make_node(cv<3>, B);
+            return make_node(cv<4>, C);
+        });
 
     STATIC_CHECK(graph.size() == 4);
 }
@@ -105,15 +112,17 @@ TEST_CASE("Tree-shaped graph", "[digraph][construction]")
 
 TEST_CASE("visit_fold with simple computation", "[digraph][visitor]")
 {
-    // Create computation graph
-    constexpr auto A = make_node(cv<5>);
-    constexpr auto B = make_node(cv<3>);
-    constexpr auto C = make_node(cv<0>, A, B); // Will compute A + B
-
-    constexpr auto graph = make_graph(C);
+    // Create computation graph: A + B
+    constexpr auto graph = make_graph(
+        []() consteval
+        {
+            auto A = make_node(cv<5>);
+            auto B = make_node(cv<3>);
+            return make_node(cv<0>, A, B);
+        });
 
     // Visitor that adds inputs
-    auto compute_visitor = [](auto value, auto... inputs) -> int
+    auto compute_visitor = [](auto value, auto... inputs) consteval -> int
     {
         if constexpr (sizeof...(inputs) == 0)
         {
@@ -125,7 +134,7 @@ TEST_CASE("visit_fold with simple computation", "[digraph][visitor]")
         }
     };
 
-    auto result = visit_fold(compute_visitor, graph);
+    constexpr auto result = visit_fold(compute_visitor, graph);
 
     CHECK(result == 8); // 5 + 3
 }
@@ -133,15 +142,17 @@ TEST_CASE("visit_fold with simple computation", "[digraph][visitor]")
 TEST_CASE("visit_fold with chained operations", "[digraph][visitor]")
 {
     // Create: A=2, B=3, C=A*2, D=B*2, E=C+D
-    constexpr auto A = make_node(cv<2>);
-    constexpr auto B = make_node(cv<3>);
-    constexpr auto C = make_node(cv<0>, A); // Will be 2*2 = 4
-    constexpr auto D = make_node(cv<0>, B); // Will be 3*2 = 6
-    constexpr auto E = make_node(cv<0>, C, D); // Will be 4+6 = 10
+    constexpr auto graph = make_graph(
+        []() consteval
+        {
+            auto A = make_node(cv<2>);
+            auto B = make_node(cv<3>);
+            auto C = make_node(cv<0>, A); // Will be 2*2 = 4
+            auto D = make_node(cv<0>, B); // Will be 3*2 = 6
+            return make_node(cv<0>, C, D); // Will be 4+6 = 10
+        });
 
-    constexpr auto graph = make_graph(E);
-
-    auto compute_visitor = [](auto value, auto... inputs) -> int
+    auto compute_visitor = [](auto value, auto... inputs) consteval -> int
     {
         if constexpr (sizeof...(inputs) == 0)
         {
@@ -159,7 +170,7 @@ TEST_CASE("visit_fold with chained operations", "[digraph][visitor]")
         }
     };
 
-    auto result = visit_fold(compute_visitor, graph);
+    constexpr auto result = visit_fold(compute_visitor, graph);
 
     CHECK(result == 10);
 }
@@ -167,14 +178,16 @@ TEST_CASE("visit_fold with chained operations", "[digraph][visitor]")
 TEST_CASE("visit_fold with diamond graph", "[digraph][visitor]")
 {
     // Diamond: A -> B,C -> D
-    constexpr auto A = make_node(cv<10>);
-    constexpr auto B = make_node(cv<0>, A); // Will be 10
-    constexpr auto C = make_node(cv<0>, A); // Will be 10
-    constexpr auto D = make_node(cv<0>, B, C); // Will be 10+10 = 20
+    constexpr auto graph = make_graph(
+        []() consteval
+        {
+            auto A = make_node(cv<10>);
+            auto B = make_node(cv<0>, A); // Will be 10
+            auto C = make_node(cv<0>, A); // Will be 10
+            return make_node(cv<0>, B, C); // Will be 10+10 = 20
+        });
 
-    constexpr auto graph = make_graph(D);
-
-    auto identity_visitor = [](auto value, auto... inputs) -> int
+    auto identity_visitor = [](auto value, auto... inputs) consteval -> int
     {
         if constexpr (sizeof...(inputs) == 0)
         {
@@ -186,7 +199,7 @@ TEST_CASE("visit_fold with diamond graph", "[digraph][visitor]")
         }
     };
 
-    auto result = visit_fold(identity_visitor, graph);
+    constexpr auto result = visit_fold(identity_visitor, graph);
 
     CHECK(result == 20);
 }
@@ -197,11 +210,16 @@ TEST_CASE("visit_fold with diamond graph", "[digraph][visitor]")
 TEST_CASE("visit_graph with two simple graphs", "[digraph][visitor]")
 {
     // Create two independent graphs
-    constexpr auto A1 = make_node(cv<10>);
-    constexpr auto A2 = make_node(cv<20>);
-
-    constexpr auto graph1 = make_graph(A1);
-    constexpr auto graph2 = make_graph(A2);
+    constexpr auto graph1 = make_graph(
+        []() consteval
+        {
+            return make_node(cv<10>);
+        });
+    constexpr auto graph2 = make_graph(
+        []() consteval
+        {
+            return make_node(cv<20>);
+        });
 
     // Visitor that adds values from both graphs
     auto add_visitor = [](auto... values)
@@ -245,16 +263,19 @@ TEST_CASE("visit_graph with matching graph structures", "[digraph][visitor]")
 
 TEST_CASE("Single node graph", "[digraph][edge_case]")
 {
-    constexpr auto A     = make_node(cv<42>);
-    constexpr auto graph = make_graph(A);
+    constexpr auto graph = make_graph(
+        []() consteval
+        {
+            return make_node(cv<42>);
+        });
 
     STATIC_CHECK(graph.size() == 1);
 
-    auto identity = [](auto value, auto...)
+    auto identity = [](auto value, auto...) consteval
     {
         return value;
     };
-    auto result = visit_fold(identity, graph);
+    constexpr auto result = visit_fold(identity, graph);
 
     CHECK(result == 42);
 }
@@ -283,15 +304,16 @@ TEST_CASE("Node with many inputs", "[digraph][edge_case]")
 
 TEST_CASE("Complex graph with shared dependencies", "[digraph][complex]")
 {
-    // Create a more complex graph
-    constexpr auto input1  = make_node(cv<5>);
-    constexpr auto input2  = make_node(cv<3>);
-    constexpr auto shared  = make_node(cv<2>, input1);
-    constexpr auto branch1 = make_node(cv<0>, shared, input2);
-    constexpr auto branch2 = make_node(cv<0>, shared, input1);
-    constexpr auto output  = make_node(cv<0>, branch1, branch2);
-
-    constexpr auto graph = make_graph(output);
+    constexpr auto graph = make_graph(
+        []() consteval
+        {
+            auto input1  = make_node(cv<5>);
+            auto input2  = make_node(cv<3>);
+            auto shared  = make_node(cv<2>, input1);
+            auto branch1 = make_node(cv<0>, shared, input2);
+            auto branch2 = make_node(cv<0>, shared, input1);
+            return make_node(cv<0>, branch1, branch2);
+        });
 
     // Graph should contain all 6 nodes
     STATIC_CHECK(graph.size() == 6);
@@ -300,15 +322,18 @@ TEST_CASE("Complex graph with shared dependencies", "[digraph][complex]")
 TEST_CASE("Graph with input values")
 {
 
-    constexpr auto input_1 = make_node(input_token<0>{});
-    constexpr auto input_2 = make_node(input_token<1>{});
-    constexpr auto output  = make_node(
-        cv_func<[](float a, float b)
-                 {
-                    return a * b;
-                 }>,
-        input_1, input_2);
-    constexpr auto graph = make_graph(output);
+    constexpr auto graph = make_graph(
+        []() consteval
+        {
+            auto input_1 = make_node(input_token<0>{});
+            auto input_2 = make_node(input_token<1>{});
+            return make_node(
+                cv_func<[](float a, float b)
+                        {
+                            return a * b;
+                        }>,
+                input_1, input_2);
+        });
 
     const float a           = 3.0f;
     const float b           = 4.0f;

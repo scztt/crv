@@ -62,23 +62,23 @@ inline float ref_blackman(float phase)
 namespace n = nodes;
 
 // Hann: 0.5 - 0.5 * cos(2π * phase)
-constexpr auto hann_window(auto phase)
+consteval auto hann_window(auto phase)
 {
     return n::constant<0.5f>() - n::constant<0.5f>() * n::cos(n::constant<2.0f>() * n::pi<float>() * phase);
 }
 
 // Hamming: 0.54 - 0.46 * cos(2π * phase)
-constexpr auto hamming_window(auto phase)
+consteval auto hamming_window(auto phase)
 {
     return n::constant<0.54f>() - n::constant<0.46f>() * n::cos(n::constant<2.0f>() * n::pi<float>() * phase);
 }
 
 // Blackman: 0.42 - 0.5 * cos(2π * phase) + 0.08 * cos(4π * phase)
-constexpr auto blackman_window(auto phase)
+consteval auto blackman_window(auto phase)
 {
     auto two_pi_phase = n::constant<2.0f>() * n::pi<float>() * phase;
     return n::constant<0.42f>() - n::constant<0.5f>() * n::cos(two_pi_phase)
-         + n::constant<0.08f>() * n::cos(n::constant<2.0f>() * two_pi_phase);
+           + n::constant<0.08f>() * n::cos(n::constant<2.0f>() * two_pi_phase);
 }
 
 // abs op for use in triangular window (no n::abs in node_syntax yet)
@@ -89,7 +89,11 @@ constexpr auto abs_op = [](auto val)
         constexpr auto f = [](auto v)
         {
             return simd::for_each(
-                [](auto x) { return std::fabs(x); }, v);
+                [](auto x)
+                {
+                    return std::fabs(x);
+                },
+                v);
         };
         return apply_values<f>(val);
     }
@@ -121,9 +125,9 @@ constexpr auto triangular_window(auto phase)
 template <size_t N>
 constexpr auto make_phase_ramp()
 {
-    constexpr auto cursor = n::cursor();
-    constexpr auto index  = n::cast<float>(n::property(cursor, props::col_offset))
-                          + n::steps<float>(cv<0>, cv<1>, n::property(cursor, props::cols));
+    auto cursor = n::cursor();
+    auto index =
+        n::cast<float>(n::property(cursor, props::col_offset)) + n::steps<float>(cv<0>, cv<1>, n::property(cursor, props::cols));
     return index * n::constant<1.0f / (N - 1)>();
 }
 
@@ -135,8 +139,10 @@ TEST_CASE("Hann window - small block", "[window][hann]")
 {
     constexpr size_t N = 8;
 
-    constexpr auto phase = make_phase_ramp<N>();
-    constexpr auto graph = make_graph(hann_window(phase));
+    constexpr auto graph = make_graph(
+        []()
+        {
+            auto phase = make_phase_ramp<N>(); return hann_window(phase); });
 
     auto result = eval_graph<1, N>(graph);
 
@@ -171,8 +177,7 @@ TEST_CASE("Hann window - medium block (100 samples)", "[window][hann]")
     constexpr size_t N     = 100;
     constexpr size_t chunk = 4;
 
-    constexpr auto phase = make_phase_ramp<N>();
-    constexpr auto graph = make_graph(hann_window(phase));
+    constexpr auto graph = make_graph([]() consteval { auto phase = make_phase_ramp<N>(); return hann_window(phase); });
 
     SECTION("spot checks")
     {
@@ -213,8 +218,7 @@ TEST_CASE("Hann window - large block (1000 samples)", "[window][hann]")
     constexpr size_t N     = 1000;
     constexpr size_t chunk = 4;
 
-    constexpr auto phase = make_phase_ramp<N>();
-    constexpr auto graph = make_graph(hann_window(phase));
+    constexpr auto graph = make_graph([]() consteval { auto phase = make_phase_ramp<N>(); return hann_window(phase); });
 
     SECTION("boundaries")
     {
@@ -273,8 +277,7 @@ TEST_CASE("Hamming window", "[window][hamming]")
 {
     constexpr size_t N = 8;
 
-    constexpr auto phase = make_phase_ramp<N>();
-    constexpr auto graph = make_graph(hamming_window(phase));
+    constexpr auto graph = make_graph([]() consteval { auto phase = make_phase_ramp<N>(); return hamming_window(phase); });
 
     auto result = eval_graph<1, N>(graph);
 
@@ -300,8 +303,7 @@ TEST_CASE("Blackman window", "[window][blackman]")
 {
     constexpr size_t N = 8;
 
-    constexpr auto phase = make_phase_ramp<N>();
-    constexpr auto graph = make_graph(blackman_window(phase));
+    constexpr auto graph = make_graph([]() consteval { auto phase = make_phase_ramp<N>(); return blackman_window(phase); });
 
     auto result = eval_graph<1, N>(graph);
 
@@ -328,8 +330,7 @@ TEST_CASE("Window functions - resampled to various sizes", "[window][resample]")
     SECTION("Hann at 16 samples")
     {
         constexpr size_t N   = 16;
-        constexpr auto phase = make_phase_ramp<N>();
-        constexpr auto graph = make_graph(hann_window(phase));
+        constexpr auto graph = make_graph([]() consteval { auto phase = make_phase_ramp<N>(); return hann_window(phase); });
 
         auto result = eval_graph<1, N>(graph);
         for (size_t i = 0; i < N; ++i)
@@ -343,8 +344,7 @@ TEST_CASE("Window functions - resampled to various sizes", "[window][resample]")
     {
         constexpr size_t N     = 32;
         constexpr size_t chunk = 8;
-        constexpr auto phase   = make_phase_ramp<N>();
-        constexpr auto graph   = make_graph(hann_window(phase));
+        constexpr auto graph   = make_graph([]() consteval { auto phase = make_phase_ramp<N>(); return hann_window(phase); });
 
         for (size_t offset = 0; offset < N; offset += chunk)
         {
@@ -361,8 +361,7 @@ TEST_CASE("Window functions - resampled to various sizes", "[window][resample]")
     {
         constexpr size_t N     = 32;
         constexpr size_t chunk = 8;
-        constexpr auto phase   = make_phase_ramp<N>();
-        constexpr auto graph   = make_graph(blackman_window(phase));
+        constexpr auto graph   = make_graph([]() consteval { auto phase = make_phase_ramp<N>(); return blackman_window(phase); });
 
         for (size_t offset = 0; offset < N; offset += chunk)
         {
@@ -376,11 +375,10 @@ TEST_CASE("Window functions - resampled to various sizes", "[window][resample]")
     }
 }
 
-// Hann with configurable cos algorithm
-template <math::sin_algo algo>
-constexpr auto hann_window_algo(auto phase)
+// Hann with configurable cos function
+constexpr auto hann_window_algo(auto cos_fn, auto phase)
 {
-    return n::constant<0.5f>() - n::constant<0.5f>() * n::cos<algo>(n::constant<2.0f>() * n::pi<float>() * phase);
+    return n::constant<0.5f>() - n::constant<0.5f>() * cos_fn(n::constant<2.0f>() * n::pi<float>() * phase);
 }
 
 TEST_CASE("Hann window properties", "[window][hann][properties]")
@@ -388,8 +386,7 @@ TEST_CASE("Hann window properties", "[window][hann][properties]")
     constexpr size_t N     = 64;
     constexpr size_t chunk = 8;
 
-    constexpr auto phase = make_phase_ramp<N>();
-    constexpr auto graph = make_graph(hann_window(phase));
+    constexpr auto graph = make_graph([]() consteval { auto phase = make_phase_ramp<N>(); return hann_window(phase); });
 
     SECTION("all values in [0, 1]")
     {
@@ -429,8 +426,7 @@ TEST_CASE("Hann window properties", "[window][hann][properties]")
 #include <catch2/benchmark/catch_benchmark.hpp>
 
 // Scalar reference Hann
-__attribute__((noinline))
-void hann_reference_scalar(float* out, size_t N)
+__attribute__((noinline)) void hann_reference_scalar(float* out, size_t N)
 {
     for (size_t i = 0; i < N; ++i)
     {
@@ -440,8 +436,7 @@ void hann_reference_scalar(float* out, size_t N)
 }
 
 // Scalar reference triangular
-__attribute__((noinline))
-void triangular_reference_scalar(float* out, size_t N)
+__attribute__((noinline)) void triangular_reference_scalar(float* out, size_t N)
 {
     for (size_t i = 0; i < N; ++i)
     {
@@ -452,8 +447,7 @@ void triangular_reference_scalar(float* out, size_t N)
 
 // Graph-based window evaluation helper: sweeps chunks across N samples
 template <size_t chunk, typename graph_t>
-__attribute__((noinline))
-void eval_window_graph(const graph_t& graph, float* out, size_t N)
+__attribute__((noinline)) void eval_window_graph(const graph_t& graph, float* out, size_t N)
 {
     for (size_t offset = 0; offset < N; offset += chunk)
     {
@@ -473,12 +467,10 @@ TEST_CASE("Window function benchmarks", "[window][benchmark]")
     alignas(64) float out[N];
 
     // Build graphs for each algo variant
-    constexpr auto phase = make_phase_ramp<N>();
-
-    constexpr auto hann_pure_graph = make_graph(hann_window_algo<math::sin_algo::pure>(phase));
-    constexpr auto hann_poly_graph = make_graph(hann_window_algo<math::sin_algo::poly>(phase));
-    constexpr auto hann_fast_graph = make_graph(hann_window_algo<math::sin_algo::fast>(phase));
-    constexpr auto tri_graph       = make_graph(triangular_window(phase));
+    constexpr auto hann_pure_graph = make_graph([]() consteval { return hann_window_algo(n::cos, make_phase_ramp<N>()); });
+    constexpr auto hann_poly_graph = make_graph([]() consteval { return hann_window_algo(n::cos, make_phase_ramp<N>()); });
+    constexpr auto hann_fast_graph = make_graph([]() consteval { return hann_window_algo(n::cos_fast, make_phase_ramp<N>()); });
+    constexpr auto tri_graph       = make_graph([]() consteval { return triangular_window(make_phase_ramp<N>()); });
 
     BENCHMARK("Hann reference (scalar std::cos)")
     {

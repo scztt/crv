@@ -154,12 +154,12 @@ TEST_CASE("Graph with block_memory SIMD inputs", "[graph_processing][simd]")
         // Create a diamond pattern graph with two input tokens using new syntax
         namespace n = nodes;
 
-        constexpr auto c          = n::cursor();
-        constexpr auto rows       = n::property(c, props::rows);
-        constexpr auto rows_added = rows + n::constant<1.0>();
-        constexpr auto new_cursor = n::as_properties<cursor>(rows_added, cv<1>, cv<1>, cv<1>);
-
-        constexpr auto graph = make_graph(new_cursor);
+        constexpr auto graph = make_graph([]() consteval {
+            auto c          = n::cursor();
+            auto rows       = n::property(c, props::rows);
+            auto rows_added = rows + n::constant<1.0>();
+            return n::as_properties<cursor>(rows_added, cv<1>, cv<1>, cv<1>);
+        });
 
         auto inputs = properties<inputs::audio_in_1, inputs::audio_in_2, inputs::multiplier>::make(
             std::move(memory_1), std::move(memory_2), multiplier);
@@ -186,15 +186,15 @@ TEST_CASE("Graph with block_memory SIMD inputs", "[graph_processing][simd]")
         // Create a diamond pattern graph with two input tokens using new syntax
         namespace n = nodes;
 
-        constexpr auto load_1       = n::load(n::input(inputs::audio_in_1), n::cursor());
-        constexpr auto load_2       = n::load(n::input(inputs::audio_in_2), n::cursor());
-        constexpr auto multiply     = load_1 * load_2;
-        constexpr auto add          = load_1 + load_2;
-        constexpr auto subtract     = multiply - add;
-        constexpr auto div          = subtract / multiply;
-        constexpr auto final_output = div * n::input(inputs::multiplier);
-
-        constexpr auto graph = make_graph(final_output);
+        constexpr auto graph = make_graph([]() consteval {
+            auto load_1       = n::load(n::input(inputs::audio_in_1), n::cursor());
+            auto load_2       = n::load(n::input(inputs::audio_in_2), n::cursor());
+            auto multiply     = load_1 * load_2;
+            auto add          = load_1 + load_2;
+            auto subtract     = multiply - add;
+            auto div          = subtract / multiply;
+            return div * n::input(inputs::multiplier);
+        });
 
         auto inputs = properties<inputs::audio_in_1, inputs::audio_in_2, inputs::multiplier>::make(
             std::move(memory_1), std::move(memory_2), multiplier);
@@ -247,13 +247,13 @@ TEST_CASE("Interpolation")
         // Function 1: Convert floating point positions to integer indices and fractions
         constexpr auto interpolation = n::compute_interpolation_indices(row_indices, col_indices);
         const auto [corrected_row_idx_block, corrected_col_idx_block, corrected_row_frac_block, corrected_col_frac_block] =
-            n::decompose<4>(interpolation);
+            n::decompose(interpolation, cv<4>);
 
         // Load all the values we need using the computed indices
         constexpr auto values = n::load_n(n::input(inputs::audio_in_1), corrected_row_idx_block, corrected_col_idx_block);
 
         // Function 2: Fold the values back using bilinear interpolation
-        constexpr auto result = n::bilinear_fold<simd_rows, simd_cols>(values, corrected_row_frac_block, corrected_col_frac_block);
+        constexpr auto result = n::bilinear_fold(values, corrected_row_frac_block, corrected_col_frac_block, cv<simd_rows>, cv<simd_cols>);
 
         constexpr auto graph = make_graph(result);
 
@@ -332,7 +332,7 @@ TEST_CASE("Interpolation")
             // Debug: Check what indices the main graph's compute_interpolation_indices actually produces
             constexpr auto main_interpolation = n::compute_interpolation_indices(row_indices, col_indices);
             const auto [main_row_idx_block, main_col_idx_block, main_row_frac_block, main_col_frac_block] =
-                n::decompose<4>(main_interpolation);
+                n::decompose(main_interpolation, cv<4>);
             constexpr auto main_col_indices_graph = make_graph(main_col_idx_block);
             auto main_col_indices_process         = [&](auto const& inputs, size_t row_offset, size_t col_offset)
             {
@@ -365,7 +365,7 @@ TEST_CASE("Interpolation")
             // Debug: Test the load_n step with the CORRECTED indices to see what corner values are being loaded
             constexpr auto debug_corrected_interpolation = n::compute_interpolation_indices(row_indices, col_indices);
             const auto [debug_row_idx_block, debug_col_idx_block, debug_row_frac_block, debug_col_frac_block] =
-                n::decompose<4>(debug_corrected_interpolation);
+                n::decompose(debug_corrected_interpolation, cv<4>);
             constexpr auto debug_values_node  = n::load_n(n::input(inputs::audio_in_1), debug_row_idx_block, debug_col_idx_block);
             constexpr auto debug_values_graph = make_graph(debug_values_node);
             auto debug_values_process         = [&](auto const& inputs, size_t row_offset, size_t col_offset)
@@ -382,7 +382,7 @@ TEST_CASE("Interpolation")
 
             // Debug: Test the bilinear_fold step to see what it produces
             constexpr auto debug_fold_result =
-                n::bilinear_fold<simd_rows, simd_cols>(debug_values_node, debug_row_frac_block, debug_col_frac_block);
+                n::bilinear_fold(debug_values_node, debug_row_frac_block, debug_col_frac_block, cv<simd_rows>, cv<simd_cols>);
             constexpr auto debug_fold_graph = make_graph(debug_fold_result);
             auto debug_fold_process         = [&](auto const& inputs, size_t row_offset, size_t col_offset)
             {
@@ -468,23 +468,17 @@ TEST_CASE("Interpolation")
 
     SECTION("Trivial polynomials")
     {
-        constexpr auto x_input = n::input<0>();
-
         // Constant polynomial: f(x) = 5
-        constexpr auto constant_poly = n::polynomial(x_input, n::constant<5.0>());
-        constexpr auto const_graph   = make_graph(constant_poly);
+        constexpr auto const_graph = make_graph([](){ return n::polynomial(n::input<0>(), n::constant<5.0>()); });
 
         // Linear ramp: f(x) = x
-        constexpr auto ramp_poly  = n::polynomial(x_input, n::constant<1.0>(), n::constant<0.0>());
-        constexpr auto ramp_graph = make_graph(ramp_poly);
+        constexpr auto ramp_graph = make_graph([](){ return n::polynomial(n::input<0>(), n::constant<1.0>(), n::constant<0.0>()); });
 
         // Offset ramp: f(x) = x + 10
-        constexpr auto offset_ramp  = n::polynomial(x_input, n::constant<1.0>(), n::constant<10.0>());
-        constexpr auto offset_graph = make_graph(offset_ramp);
+        constexpr auto offset_graph = make_graph([](){ return n::polynomial(n::input<0>(), n::constant<1.0>(), n::constant<10.0>()); });
 
         // Scaled ramp: f(x) = 2x
-        constexpr auto scaled_ramp  = n::polynomial(x_input, n::constant<2.0>(), n::constant<0.0>());
-        constexpr auto scaled_graph = make_graph(scaled_ramp);
+        constexpr auto scaled_graph = make_graph([](){ return n::polynomial(n::input<0>(), n::constant<2.0>(), n::constant<0.0>()); });
 
         auto test_poly = [&](auto graph, double x_val)
         {
@@ -517,15 +511,15 @@ TEST_CASE("Interpolation")
 
     SECTION("Higher order polynomials")
     {
-        constexpr auto x_input = n::input<0>();
-
         // Quadratic: f(x) = x^2
-        constexpr auto quad       = n::polynomial(x_input, n::constant<1.0>(), n::constant<0.0>(), n::constant<0.0>());
-        constexpr auto quad_graph = make_graph(quad);
+        constexpr auto quad_graph = make_graph([](){
+            return n::polynomial(n::input<0>(), n::constant<1.0>(), n::constant<0.0>(), n::constant<0.0>());
+        });
 
         // Cubic: f(x) = x^3 - 2x + 1
-        constexpr auto cubic = n::polynomial(x_input, n::constant<1.0>(), n::constant<0.0>(), n::constant<-2.0>(), n::constant<1.0>());
-        constexpr auto cubic_graph = make_graph(cubic);
+        constexpr auto cubic_graph = make_graph([](){
+            return n::polynomial(n::input<0>(), n::constant<1.0>(), n::constant<0.0>(), n::constant<-2.0>(), n::constant<1.0>());
+        });
 
         auto test_poly = [&](auto graph, double x_val)
         {
@@ -549,9 +543,7 @@ TEST_CASE("Interpolation")
     {
         // Test sin(pi/2) = 1
         constexpr double pi_half = 1.5707963267948966;
-        constexpr auto x         = make_node(cv<pi_half>);
-        constexpr auto sin_x     = n::sin(x);
-        constexpr auto graph     = make_graph(sin_x);
+        constexpr auto graph     = make_graph([](){ return n::sin(make_node(cv<pi_half>)); });
 
         auto inputs        = std::make_tuple();
         auto process_graph = [&](size_t row, size_t col)
@@ -566,13 +558,12 @@ TEST_CASE("Interpolation")
     SECTION("Complex graph: sin(2*pi*row/100)")
     {
         // This tests the workflow: position -> extract row -> divide by 100 -> multiply by 2pi -> sin
-        constexpr auto position_input = n::cursor();
-        constexpr auto row            = n::property(position_input, props::row_offset);
-        constexpr auto row_div_100    = row / make_node(cv<100.0>);
-        constexpr auto two_pi         = make_node(cv<2.0>) * n::pi();
-        constexpr auto angle          = row_div_100 * two_pi;
-        constexpr auto result         = n::sin(angle);
-        constexpr auto graph          = make_graph(result);
+        constexpr auto graph = make_graph([]() consteval {
+            auto row        = n::property(n::cursor(), props::row_offset);
+            auto row_div_100 = row / make_node(cv<100.0>);
+            auto two_pi     = make_node(cv<2.0>) * n::pi();
+            return n::sin(row_div_100 * two_pi);
+        });
 
         // Test with row = 25 (should give sin(pi/2) = 1)
         auto inputs        = std::make_tuple();
@@ -590,11 +581,8 @@ TEST_CASE("Interpolation")
         // Test row_span property access
         auto r_span = row_span::make(cv<4>, cv<10>); // 4 rows starting at row 10
 
-        constexpr auto span_input   = n::input<0>();
-        constexpr auto rows_prop    = n::property(span_input, props::rows);
-        constexpr auto offset_prop  = n::property(span_input, props::row_offset);
-        constexpr auto rows_graph   = make_graph(rows_prop);
-        constexpr auto offset_graph = make_graph(offset_prop);
+        constexpr auto rows_graph   = make_graph([](){ return n::property(n::input<0>(), props::rows); });
+        constexpr auto offset_graph = make_graph([](){ return n::property(n::input<0>(), props::row_offset); });
 
         auto inputs        = std::make_tuple(r_span);
         auto process_graph = [&](auto graph)
@@ -616,11 +604,10 @@ TEST_CASE("Interpolation")
         // Test applying sin to a row span
         auto r_span = row_span::make(cv<0>, cv<4>); // 4 rows starting at row 0
 
-        constexpr auto span_input = n::input<0>();
-        // Convert row indices to angles: 0, pi/4, pi/2, 3pi/4
-        constexpr auto angles     = (n::pi() / make_node(cv<4.0>)) * n::span_values(span_input);
-        constexpr auto sin_result = n::sin(angles);
-        constexpr auto graph      = make_graph(sin_result);
+        constexpr auto graph = make_graph([]() consteval {
+            auto angles = (n::pi() / make_node(cv<4.0>)) * n::span_values(n::input<0>());
+            return n::sin(angles);
+        });
 
         auto inputs = std::make_tuple(r_span);
         auto result = visit_fold(make_visitor(inputs, 0, 0), graph);
@@ -637,11 +624,10 @@ TEST_CASE("Interpolation")
         // Test polynomial evaluation on column span
         auto c_span = col_span::make(cv<4>, cv<0>); // 4 columns starting at col 0
 
-        constexpr auto span_input  = n::input<0>();
-        constexpr auto col_indices = n::property(span_input, props::col_offset);
-        // Evaluate polynomial x^2 - 2x + 1 at col indices [0, 1, 2, 3]
-        constexpr auto poly_result = n::polynomial(col_indices, n::constant<1.0>(), n::constant<-2.0>(), n::constant<1.0>());
-        constexpr auto graph       = make_graph(poly_result);
+        constexpr auto graph = make_graph([]() consteval {
+            auto col_indices = n::property(n::input<0>(), props::col_offset);
+            return n::polynomial(col_indices, n::constant<1.0>(), n::constant<-2.0>(), n::constant<1.0>());
+        });
 
         auto inputs = std::make_tuple(c_span);
         auto result = visit_fold(make_visitor(inputs, 0, 0), graph);
@@ -665,13 +651,13 @@ TEST_CASE("Subgraph Tests")
 
     SECTION("Simple 2-node partition with basic math")
     {
-        constexpr auto time     = n::property(n::cursor(), props::row_offset);
-        constexpr auto a        = n::polynomial(time, cv<100.0>);
-        constexpr auto b        = n::polynomial(time, cv<1.0>, cv<0.0>);
-        constexpr auto which    = n::partition(cv<50>)(time);
-        constexpr auto switched = n::subgraph_switch<double>(which, n::cursor(), a, b)();
-
-        constexpr auto graph = make_graph(switched);
+        constexpr auto graph = make_graph([]() consteval {
+            auto time     = n::property(n::cursor(), props::row_offset);
+            auto a        = n::polynomial(time, cv<100.0>);
+            auto b        = n::polynomial(time, cv<1.0>, cv<0.0>);
+            auto which    = n::partition(cv<50>)(time);
+            return n::subgraph_switch<double>(which, n::cursor(), a, b)();
+        });
 
         auto inputs    = std::tuple{};
         auto result_a1 = visit_fold(make_visitor(inputs, 0, 0), graph);
@@ -704,8 +690,7 @@ TEST_CASE("Subgraph Tests")
 
         SECTION("1x2 processing")
         {
-            constexpr auto count = n::input(props::count);
-            constexpr auto sum   = n::subgraph_sum<2, 2>(count, n::cursor(), voice_graph())();
+            constexpr auto sum   = n::subgraph_sum<2, 2>(n::input(props::count), n::cursor(), voice_graph())();
             constexpr auto graph = make_graph(sum);
 
             auto inputs = inputs_t::make(cv<10>);

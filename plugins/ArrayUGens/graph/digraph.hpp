@@ -494,13 +494,25 @@ constexpr auto build_node_descriptions(const std::tuple<node_types_t...>& nodes)
 }
 } // namespace detail
 
+template <typename _t>
+concept is_graph_lambda = requires(_t f) {
+    { f() };
+};
+
 template <typename output_node_t>
 constexpr auto make_graph(output_node_t output_node)
 {
-    auto nodes        = detail::collect_deps_with_visited(std::move(output_node), std::tuple{});
-    auto descriptions = detail::build_node_descriptions(nodes);
+    if constexpr (is_graph_lambda<output_node_t>)
+    {
+        return make_graph(output_node());
+    }
+    else
+    {
+        auto nodes        = detail::collect_deps_with_visited(std::move(output_node), std::tuple{});
+        auto descriptions = detail::build_node_descriptions(nodes);
 
-    return graph{ std::move(descriptions) };
+        return graph{ std::move(descriptions) };
+    }
 }
 
 template <typename T>

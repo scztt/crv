@@ -3,6 +3,7 @@
 #include <compile_time_values_impl.hpp>
 #include <graph/digraph.hpp>
 #include <graph/graph_processing.hpp>
+#include <graph_pipe.hpp>
 #include <hoist.hpp>
 #include <interpolation.hpp>
 #include <simd/block.hpp>
@@ -22,6 +23,7 @@ namespace phs::nodes
 {
 
 using namespace digraph;
+using graph_pipe::make_deferrable;
 
 // Define cursor_input_tag here so users don't need to
 struct cursor_input_tag
@@ -61,15 +63,16 @@ constexpr auto input(TagSpec spec)
     return make_node(spec);
 }
 
-constexpr auto in_range(auto value, auto min, auto max)
-{
-    return make_node(
-        [](auto value, auto min, auto max) -> std::remove_cvref_t<decltype(value)>
-        {
-            return (value >= min) * (value <= max);
-        },
-        make_node(value), make_node(min), make_node(max));
-}
+constexpr auto in_range = make_deferrable(
+    [](auto value, auto min, auto max)
+    {
+        return make_node(
+            [](auto value, auto min, auto max) -> std::remove_cvref_t<decltype(value)>
+            {
+                return (value >= min) * (value <= max);
+            },
+            make_node(value), make_node(min), make_node(max));
+    });
 
 // Position input wrapper - no arguments needed
 constexpr auto cursor()
@@ -130,30 +133,31 @@ constexpr auto load_n_unclamped = [](auto obj, auto rows, auto cols)
 template <auto options>
 struct load_op
 {
-    template <typename... Args>
-    constexpr auto operator()(Args&&... args) const
+    constexpr auto operator()(auto&&... args) const
     {
         constexpr auto rows = options[props::rows];
         constexpr auto cols = options[props::cols];
-        return ops::load<rows, cols>(std::forward<Args>(args)...);
+        return ops::load<rows, cols>(fwd(args)...);
     }
 };
 
 // Load operation wrapper
-constexpr auto load(auto... args)
+constexpr auto load(auto&&... args)
 {
-    return make_node(node_with_options<load_op>{}, make_node(std::forward<decltype(args)>(args))...);
+    return make_node(node_with_options<load_op>{}, make_node(fwd(args))...);
 }
 
-constexpr auto load_n(auto memory, auto rows, auto cols)
-{
-    return make_node(ops::load_n, make_node(memory), make_node(rows), make_node(cols));
-}
+constexpr auto load_n = make_deferrable(
+    [](auto memory, auto rows, auto cols)
+    {
+        return make_node(ops::load_n, make_node(memory), make_node(rows), make_node(cols));
+    });
 
-constexpr auto load_n_unclamped(auto memory, auto rows, auto cols)
-{
-    return make_node(ops::load_n_unclamped, make_node(memory), make_node(rows), make_node(cols));
-}
+constexpr auto load_n_unclamped = make_deferrable(
+    [](auto memory, auto rows, auto cols)
+    {
+        return make_node(ops::load_n_unclamped, make_node(memory), make_node(rows), make_node(cols));
+    });
 
 template <interpolation::method method_v>
 struct interpolated_load_op
@@ -161,67 +165,83 @@ struct interpolated_load_op
     template <auto options>
     struct node
     {
-        template <typename... Args>
-        constexpr auto operator()(Args&&... args) const
+        constexpr auto operator()(auto&&... args) const
         {
             constexpr auto rows = options[props::rows];
             constexpr auto cols = options[props::cols];
-            return interpolation::interpolated_load<rows, cols, method_v>(std::forward<Args>(args)...);
+            return interpolation::interpolated_load<rows, cols, method_v>(fwd(args)...);
         }
     };
 };
 
 template <interpolation::method method_v = interpolation::method::linear>
-constexpr auto interpolated_load(auto... args)
+constexpr auto interpolated_load(auto&&... args)
 {
-    return make_node(node_with_options<interpolated_load_op<method_v>::template node>{}, make_node(std::forward<decltype(args)>(args))...);
+    return make_node(node_with_options<interpolated_load_op<method_v>::template node>{}, make_node(fwd(args))...);
 }
 
-template <auto rows, auto cols>
-constexpr auto bilinear_fold(auto values, auto row_fracs, auto col_fracs)
-{
-    constexpr auto fold = [](auto values, auto row_fracs, auto col_fracs)
+constexpr auto bilinear_fold = make_deferrable(
+    [](auto values, auto row_fracs, auto col_fracs, is_cv_any auto rows, is_cv_any auto cols)
     {
-        using result_t = std::remove_cvref_t<decltype(values[0, 0])>;
+        constexpr auto fold = [](auto values, auto row_fracs, auto col_fracs, auto rows, auto cols)
+        {
+            using result_t = std::remove_cvref_t<decltype(values[0, 0])>;
 
-        return interpolation::bilinear_fold<result_t, rows, cols, axis::col>(values, row_fracs, col_fracs);
-    };
+            return interpolation::bilinear_fold<result_t, rows, cols, axis::col>(values, row_fracs, col_fracs);
+        };
 
-    return make_node(fold, make_node(values), make_node(row_fracs), make_node(col_fracs));
-};
+        return make_node(fold, make_node(values), make_node(row_fracs), make_node(col_fracs), make_node(rows), make_node(cols));
+    });
 
-constexpr auto replicate_4x(auto node)
-{
-    return make_node(
-        apply_values<[](auto val)
-                     { return interpolation::replicate_4x(val); }>,
-        make_node(node));
-}
+// ── Generalized N-tap interpolation node wrappers ──
 
-constexpr auto compute_cubic_indices_1d(auto col_positions)
-{
-    return make_node(
-        apply_values<[](auto col_positions)
-                     {
-                         auto result = interpolation::compute_cubic_indices_1d<col_positions.rows, col_positions.cols, axis::col>(
-                             col_positions);
-                         return result;
-                     }>,
-        make_node(col_positions));
-}
-
-template <auto rows, auto cols>
-constexpr auto cubic_fold_1d(auto values, auto col_fracs)
-{
-    constexpr auto fold = [](auto values, auto col_fracs)
+constexpr auto replicate_Nx = make_deferrable(
+    [](auto node, is_cv_any auto N)
     {
-        using result_t = std::remove_cvref_t<decltype(values[0, 0])>;
+        return make_node(
+            [](auto val, auto N)
+            {
+                return apply_values<[](auto val)
+                                    {
+                                        return interpolation::replicate_Nx<decltype(N){}>(val);
+                                    }>(val);
+            },
+            make_node(node), make_node(N));
+    });
 
-        return interpolation::cubic_fold_1d<result_t, rows, cols, axis::col>(values, col_fracs);
-    };
+constexpr auto extract_every_Nth = make_deferrable(
+    [](auto node, is_cv_any auto N, is_cv_any auto offset)
+    {
+        return make_node(
+            [](auto val, auto N, auto offset)
+            {
+                return interpolation::extract_every_Nth<decltype(N){}, decltype(offset){}>(val);
+            },
+            make_node(node), make_node(N), make_node(offset));
+    });
 
-    return make_node(fold, make_node(values), make_node(col_fracs));
-};
+constexpr auto stack_Nx = make_deferrable(
+    [](is_cv_any auto N, auto... nodes)
+    {
+        constexpr auto op = [](auto N, auto... blocks)
+        {
+            return interpolation::stack_Nx<decltype(N){}>(std::array{ blocks... });
+        };
+        return make_node(op, make_node(N), make_node(nodes)...);
+    });
+
+constexpr auto compute_interp_indices_1d = make_deferrable(
+    [](auto positions, is_cv_any auto mode)
+    {
+        return make_node(
+            [](auto positions, auto mode)
+            {
+                constexpr auto m = decltype(mode){};
+                return interpolation::compute_interp_indices_1d<m, unwrap_value(positions).rows, unwrap_value(positions).cols, axis::col>(
+                    unwrap_value(positions));
+            },
+            make_node(positions), make_node(mode));
+    });
 
 // Property accessor node - takes a tag_spec and returns value[spec]
 // For span types, returns a simd::block with the appropriate axis
@@ -302,20 +322,23 @@ constexpr auto cast(auto value)
     return make_node(apply::cast<T>, make_node(value));
 }
 
-constexpr auto clip(auto value, auto min_val, auto max_val)
-{
-    return make_node(apply::clip, make_node(value), make_node(min_val), make_node(max_val));
-}
+constexpr auto clip = make_deferrable(
+    [](auto value, auto min_val, auto max_val)
+    {
+        return make_node(apply::clip, make_node(value), make_node(min_val), make_node(max_val));
+    });
 
-constexpr auto clamp(auto value, auto min_val, auto max_val)
-{
-    return make_node(math::clamp, make_node(value), make_node(min_val), make_node(max_val));
-}
+constexpr auto clamp = make_deferrable(
+    [](auto value, auto min_val, auto max_val)
+    {
+        return make_node(math::clamp, make_node(value), make_node(min_val), make_node(max_val));
+    });
 
-constexpr auto linlin(auto value, auto in_lo, auto in_hi, auto out_lo, auto out_hi)
-{
-    return make_node(math::linlin, make_node(value), make_node(in_lo), make_node(in_hi), make_node(out_lo), make_node(out_hi));
-}
+constexpr auto linlin = make_deferrable(
+    [](auto value, auto in_lo, auto in_hi, auto out_lo, auto out_hi)
+    {
+        return make_node(math::linlin, make_node(value), make_node(in_lo), make_node(in_hi), make_node(out_lo), make_node(out_hi));
+    });
 
 namespace detail
 {
@@ -452,8 +475,8 @@ struct subgraph_sum_op
                 auto col_offset = span[props::col_offset];
 
                 auto visitor =
-                    graph_visitor<span_rows, span_cols, decltype(inputs_tuple)>{
-                        move(inputs_tuple), static_cast<size_t>(row_offset), static_cast<size_t>(col_offset) };
+                    graph_visitor<span_rows, span_cols, decltype(inputs_tuple)>{ move(inputs_tuple), static_cast<size_t>(row_offset),
+                                                                                 static_cast<size_t>(col_offset) };
                 auto result = digraph::visit_fold(visitor, graph);
 
                 auto fold_func = [](auto const& v)
@@ -465,12 +488,10 @@ struct subgraph_sum_op
                 auto col_end = unwrap_value(col_offset) + span_cols;
                 for (auto col = unwrap_value(col_offset); col < col_end; ++col)
                 {
-                    summed_result.set(cv<0>, col,
-                        summed_result.at(cv<0>, col) + unwrap_value(folded).at(cv<0>, col - col_offset));
+                    summed_result.set(cv<0>, col, summed_result.at(cv<0>, col) + unwrap_value(folded).at(cv<0>, col - col_offset));
                 }
             },
-            hoist::range<props::row_offset, props::rows, max_rows>{},
-            hoist::range<props::col_offset, props::cols, max_cols>{})(full_span);
+            hoist::range<props::row_offset, props::rows, max_rows>{}, hoist::range<props::col_offset, props::cols, max_cols>{})(full_span);
 
         return summed_result;
     }
@@ -530,53 +551,54 @@ constexpr auto steps(auto start, auto step, auto count)
         make_node(start), make_node(step), make_node(count));
 }
 
-constexpr auto resize_wrap(auto node, auto rows, auto cols)
-{
-    return make_node(
-        [](auto value, auto rows, auto cols)
-        {
-            using value_t = decltype(value)::value_type;
-
-            constexpr auto target_rows = rows;
-            constexpr auto target_cols = cols;
-
-            using target_t = simd::block<value_t, target_rows, target_cols, decltype(value)::storage_axis>;
-
-            target_t result;
-
-            for (size_t r = 0; r < target_rows; ++r)
+constexpr auto resize_wrap = make_deferrable(
+    [](auto node, auto rows, auto cols)
+    {
+        return make_node(
+            [](auto value, auto rows, auto cols)
             {
-                for (size_t c = 0; c < target_cols; ++c)
+                using value_t = decltype(value)::value_type;
+
+                constexpr auto target_rows = rows;
+                constexpr auto target_cols = cols;
+
+                using target_t = simd::block<value_t, target_rows, target_cols, decltype(value)::storage_axis>;
+
+                target_t result;
+
+                for (size_t r = 0; r < target_rows; ++r)
                 {
-                    result.set(r, c, value.at(r % value.rows, c % value.cols));
+                    for (size_t c = 0; c < target_cols; ++c)
+                    {
+                        result.set(r, c, value.at(r % value.rows, c % value.cols));
+                    }
                 }
-            }
 
-            return result;
-        },
-        make_node(node), make_node(rows), make_node(cols));
-}
+                return result;
+            },
+            make_node(node), make_node(rows), make_node(cols));
+    });
 
-constexpr auto compute_interpolation_indices(auto row_positions, auto col_positions)
-{
-    // static_assert(row_positions.rows == col_positions.rows, "Row positions must be a column vector and column positions must be a row
-    // vector."); static_assert(row_positions.cols == col_positions.cols, "Row positions must be a column vector and column positions must
-    // be a row vector.");
+constexpr auto compute_interpolation_indices = make_deferrable(
+    [](auto row_positions, auto col_positions)
+    {
+        // static_assert(row_positions.rows == col_positions.rows, "Row positions must be a column vector and column positions must be a row
+        // vector."); static_assert(row_positions.cols == col_positions.cols, "Row positions must be a column vector and column positions
+        // must be a row vector.");
 
-    return make_node(
-        apply_values<[](auto row_positions, auto col_positions)
-                     {
-                         auto result = interpolation::compute_interpolation_indices<row_positions.rows, col_positions.cols, axis::col>(
-                             row_positions, col_positions);
-                         //  static_assert(std::get<0>(resul t).rows == row_positions.rows, "Result must have 4 components");
-                         //  static_assert(std::get<0>(result).cols == col_positions.cols, "Result must have 4 columns");
-                         return result;
-                     }>,
-        make_node(row_positions), make_node(col_positions));
-}
+        return make_node(
+            apply_values<[](auto row_positions, auto col_positions)
+                         {
+                             auto result = interpolation::compute_interpolation_indices<row_positions.rows, col_positions.cols, axis::col>(
+                                 row_positions, col_positions);
+                             //  static_assert(std::get<0>(resul t).rows == row_positions.rows, "Result must have 4 components");
+                             //  static_assert(std::get<0>(result).cols == col_positions.cols, "Result must have 4 columns");
+                             return result;
+                         }>,
+            make_node(row_positions), make_node(col_positions));
+    });
 
-template <size_t N>
-constexpr auto decompose(auto node)
+constexpr auto decompose = [](auto node, is_cv_any auto N)
 {
     return iterated<N>(
         []<size_t... Is>(auto node)
@@ -596,14 +618,14 @@ constexpr auto decompose(auto node)
                 },
                 make_node(node))... };
         })(node);
-}
+};
 
 template <typename prop_t>
 constexpr auto as_properties(auto... inputs)
 {
     constexpr auto make_func = [](auto... args)
     {
-        return prop_t::make(std::forward<decltype(args)>(args)...);
+        return prop_t::make(fwd(args)...);
     };
     return make_node(make_func, make_node(inputs)...);
 }
@@ -651,6 +673,23 @@ constexpr auto polynomial(auto x, coeffs_t... coefficients)
     return make_node(polynomial_op<coeffs_t...>{}, x, make_node(coefficients)...);
 }
 
+// Fused Horner interpolation fold via apply_values.
+// Drops into the raw SIMD interp_fold_1d which evaluates the interpolation
+// polynomial in Horner form directly on loaded values.
+constexpr auto interp_fold_1d = make_deferrable(
+    [](auto values, auto fracs, is_cv_any auto mode)
+    {
+        return make_node(
+            [](auto values, auto fracs, auto mode)
+            {
+                using T          = std::remove_cvref_t<decltype(unwrap_value(values)[0, 0])>;
+                constexpr auto m = decltype(mode){};
+                return ::phs::interpolation::interp_fold_1d<m, T, unwrap_value(values).rows, unwrap_value(values).cols, axis::col>(
+                    unwrap_value(values), unwrap_value(fracs));
+            },
+            make_node(values), make_node(fracs), make_node(mode));
+    });
+
 // Basic trig nodes - handle both scalar and simd::block inputs
 template <math::sin_algo algo = math::sin_algo::pure>
 constexpr auto sin_op = [](auto val)
@@ -674,25 +713,32 @@ constexpr auto sin_op = [](auto val)
     }
 };
 
-template <math::sin_algo algo = math::sin_algo::pure>
-constexpr auto sin(auto x)
-{
-    return make_node(sin_op<algo>, make_node(x));
-}
+constexpr auto sin = make_deferrable(
+    [](auto x)
+    {
+        return make_node(sin_op<>, make_node(x));
+    });
 
-constexpr auto broadcast_mul(auto a, auto b)
-{
-    return make_node(
-        [](auto a, auto b)
-        {
-            constexpr auto broadcast_func = [](auto a, auto b)
+constexpr auto sin_fast = make_deferrable(
+    [](auto x)
+    {
+        return make_node(sin_op<math::sin_algo::fast>, make_node(x));
+    });
+
+constexpr auto broadcast_mul = make_deferrable(
+    [](auto a, auto b)
+    {
+        return make_node(
+            [](auto a, auto b)
             {
-                return simd::broadcast_mul(a, b);
-            };
-            return apply_values<broadcast_func>(a, b);
-        },
-        make_node(a), make_node(b));
-}
+                constexpr auto broadcast_func = [](auto a, auto b)
+                {
+                    return simd::broadcast_mul(a, b);
+                };
+                return apply_values<broadcast_func>(a, b);
+            },
+            make_node(a), make_node(b));
+    });
 
 constexpr auto assert_shape(auto value, auto expected_rows, auto expected_cols)
 {
@@ -743,11 +789,17 @@ constexpr auto cos_op = [](auto val)
     }
 };
 
-template <math::sin_algo algo = math::sin_algo::pure>
-constexpr auto cos(auto x)
-{
-    return make_node(cos_op<algo>, make_node(x));
-}
+constexpr auto cos = make_deferrable(
+    [](auto x)
+    {
+        return make_node(cos_op<>, make_node(x));
+    });
+
+constexpr auto cos_fast = make_deferrable(
+    [](auto x)
+    {
+        return make_node(cos_op<math::sin_algo::fast>, make_node(x));
+    });
 
 constexpr auto print(auto input, std::string label)
 {
@@ -830,10 +882,11 @@ constexpr auto tan_op = [](auto val)
     }
 };
 
-constexpr auto tan(auto x)
-{
-    return make_node(tan_op, make_node(x));
-}
+constexpr auto tan = make_deferrable(
+    [](auto x)
+    {
+        return make_node(tan_op, make_node(x));
+    });
 
 // Constant node helper
 template <auto Value>
@@ -848,10 +901,9 @@ constexpr auto n(auto value, auto... inputs)
 }
 
 // Constant node for runtime values
-template <typename T>
-constexpr auto constant(T&& value)
+constexpr auto constant(auto&& value)
 {
-    return make_node(std::forward<T>(value));
+    return make_node(fwd(value));
 }
 
 // Pi constant
