@@ -1,6 +1,6 @@
 
-#include "graph/memory.hpp"
 #include <graph/graph_processing.hpp>
+#include <graph/memory.hpp>
 #include <simd/all.hpp>
 #include <util/Macros.h>
 #include <util/property_definitions.hpp>
@@ -22,7 +22,9 @@ struct SIMDBlockMatcher : Catch::Matchers::MatcherBase<simd::block<T, Rows, Cols
     simd::block<T, Rows, Cols, Layout> expected;
     T tolerance;
 
-    SIMDBlockMatcher(const simd::block<T, Rows, Cols, Layout>& exp, T tol = T(1e-6)) : expected(exp), tolerance(tol)
+    SIMDBlockMatcher(const simd::block<T, Rows, Cols, Layout>& exp, T tol = T(1e-6))
+        : expected(exp),
+          tolerance(tol)
     {
     }
 
@@ -151,9 +153,6 @@ TEST_CASE("SIMD Block Memory Operations", "[simd][memory]")
 {
     SECTION("Contiguous load - aligned")
     {
-        constexpr auto mem_spec = tag_spec{ type_code_v<float*>, options{ tag_v<struct _rows_tag> } };
-        using mem_prop          = property<mem_spec>;
-
         alignas(16) float data[4] = { 1.0f, 2.0f, 3.0f, 4.0f };
         auto block                = block_memory<float>::make(data, cv<0>, cv<4>, cv<4>, cv<4>, cv<1>);
         auto result               = block.load_simd<1, 4>(cv<0>, cv<0>);
@@ -317,9 +316,13 @@ TEST_CASE("SIMD Block Transpose Operations", "[simd][transpose]")
 
     SECTION("4x4 transpose")
     {
-        simd::block<float, 4, 4, axis::row> input{ { 1.0f, 2.0f, 3.0f, 4.0f }, { 5.0f, 6.0f, 7.0f, 8.0f }, { 9.0f, 10.0f, 11.0f, 12.0f }, { 13.0f, 14.0f, 15.0f, 16.0f } };
+        simd::block<float, 4, 4, axis::row> input{
+            { 1.0f, 2.0f, 3.0f, 4.0f }, { 5.0f, 6.0f, 7.0f, 8.0f }, { 9.0f, 10.0f, 11.0f, 12.0f }, { 13.0f, 14.0f, 15.0f, 16.0f }
+        };
         auto result = simd::transpose_block_memory(input);
-        simd::block<float, 4, 4, axis::row> expected{ { 1.0f, 2.0f, 3.0f, 4.0f }, { 5.0f, 6.0f, 7.0f, 8.0f }, { 9.0f, 10.0f, 11.0f, 12.0f }, { 13.0f, 14.0f, 15.0f, 16.0f } };
+        simd::block<float, 4, 4, axis::row> expected{
+            { 1.0f, 2.0f, 3.0f, 4.0f }, { 5.0f, 6.0f, 7.0f, 8.0f }, { 9.0f, 10.0f, 11.0f, 12.0f }, { 13.0f, 14.0f, 15.0f, 16.0f }
+        };
         CHECK_THAT(result, ApproximatelyEquals(expected));
     }
 }
@@ -349,7 +352,9 @@ TEST_CASE("SIMD Block Concatenation", "[simd][concatenation]")
 
 TEST_CASE("SIMD Block Slicing", "[simd][slicing]")
 {
-    simd::block<float, 4, 4, axis::col> input{ { 1.0f, 2.0f, 3.0f, 4.0f }, { 5.0f, 6.0f, 7.0f, 8.0f }, { 9.0f, 10.0f, 11.0f, 12.0f }, { 13.0f, 14.0f, 15.0f, 16.0f } };
+    simd::block<float, 4, 4, axis::col> input{
+        { 1.0f, 2.0f, 3.0f, 4.0f }, { 5.0f, 6.0f, 7.0f, 8.0f }, { 9.0f, 10.0f, 11.0f, 12.0f }, { 13.0f, 14.0f, 15.0f, 16.0f }
+    };
 
     SECTION("2x2 slice from top-left")
     {

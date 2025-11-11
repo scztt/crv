@@ -66,7 +66,8 @@ struct polynomial_iterator
 
     const polynomial_t polynomial;
 
-    polynomial_iterator(polynomial_t p) : polynomial{ std::move(p) }
+    polynomial_iterator(polynomial_t p)
+        : polynomial{ std::move(p) }
     {
     }
 };
@@ -115,7 +116,8 @@ struct meta_iterator
     }
 
 public:
-    explicit meta_iterator(Iterators&&... iters) : iterators_(std::forward<Iterators>(iters)...)
+    explicit meta_iterator(Iterators&&... iters)
+        : iterators_(std::forward<Iterators>(iters)...)
     {
     }
 
@@ -153,7 +155,9 @@ constexpr auto make_meta_iterator(Iterators&&... iters)
 
 // Optimized version for same-step iterators (should be super efficient)
 template <size_t RowStep, size_t ColStep, is_iterator... SameStepIterators>
-    requires(((std::remove_reference_t<SameStepIterators>::row_step == RowStep) && ...) && ((std::remove_reference_t<SameStepIterators>::col_step == ColStep) && ...))
+    requires(
+        ((std::remove_reference_t<SameStepIterators>::row_step == RowStep) && ...)
+        && ((std::remove_reference_t<SameStepIterators>::col_step == ColStep) && ...))
 struct alignas(16) uniform_meta_iterator
 {
     static constexpr auto row_step = RowStep;
@@ -162,7 +166,8 @@ struct alignas(16) uniform_meta_iterator
     alignas(16) std::tuple<SameStepIterators...> iterators_;
 
 public:
-    explicit uniform_meta_iterator(SameStepIterators&&... iters) : iterators_(std::forward<SameStepIterators>(iters)...)
+    explicit uniform_meta_iterator(SameStepIterators&&... iters)
+        : iterators_(std::forward<SameStepIterators>(iters)...)
     {
     }
 
@@ -214,7 +219,9 @@ public:
 
 // Factory for uniform step iterators
 template <size_t RowStep, size_t ColStep, is_iterator... SameStepIterators>
-    requires(((std::remove_reference_t<SameStepIterators>::row_step == RowStep) && ...) && ((std::remove_reference_t<SameStepIterators>::col_step == ColStep) && ...))
+    requires(
+        ((std::remove_reference_t<SameStepIterators>::row_step == RowStep) && ...)
+        && ((std::remove_reference_t<SameStepIterators>::col_step == ColStep) && ...))
 constexpr auto make_uniform_meta_iterator(SameStepIterators&&... iters)
 {
     return uniform_meta_iterator<RowStep, ColStep, SameStepIterators...>(std::forward<SameStepIterators>(iters)...);
@@ -240,7 +247,8 @@ private:
     simd_type current_data;
 
 public:
-    explicit simd_iterator(T initial_value = T{}) : current_data(initial_value)
+    explicit simd_iterator(T initial_value = T{})
+        : current_data(initial_value)
     {
     }
 
@@ -265,7 +273,9 @@ public:
 
 // 2. Uniform meta-iterator - zero-cost forwarding to uniform iterators
 template <size_t RowStep, size_t ColStep, is_iterator... SameStepIterators>
-    requires(((std::remove_reference_t<SameStepIterators>::row_step == RowStep) && ...) && ((std::remove_reference_t<SameStepIterators>::col_step == ColStep) && ...))
+    requires(
+        ((std::remove_reference_t<SameStepIterators>::row_step == RowStep) && ...)
+        && ((std::remove_reference_t<SameStepIterators>::col_step == ColStep) && ...))
 class uniform_simd_meta_iterator
 {
 public:
@@ -276,7 +286,8 @@ private:
     alignas(64) std::tuple<SameStepIterators...> iterators_;
 
 public:
-    explicit uniform_simd_meta_iterator(SameStepIterators&&... iters) : iterators_(std::forward<SameStepIterators>(iters)...)
+    explicit uniform_simd_meta_iterator(SameStepIterators&&... iters)
+        : iterators_(std::forward<SameStepIterators>(iters)...)
     {
     }
 
@@ -321,15 +332,19 @@ template <typename Iter1, typename Iter2, bool Horizontal = true>
 class iterator_merger
 {
 public:
-    static constexpr size_t row_step = Horizontal ? (Iter1::row_step > Iter2::row_step ? Iter1::row_step : Iter2::row_step) : Iter1::row_step + Iter2::row_step;
-    static constexpr size_t col_step = Horizontal ? Iter1::col_step + Iter2::col_step : (Iter1::col_step > Iter2::col_step ? Iter1::col_step : Iter2::col_step);
+    static constexpr size_t row_step =
+        Horizontal ? (Iter1::row_step > Iter2::row_step ? Iter1::row_step : Iter2::row_step) : Iter1::row_step + Iter2::row_step;
+    static constexpr size_t col_step =
+        Horizontal ? Iter1::col_step + Iter2::col_step : (Iter1::col_step > Iter2::col_step ? Iter1::col_step : Iter2::col_step);
 
 private:
     Iter1 iter1_;
     Iter2 iter2_;
 
 public:
-    explicit iterator_merger(Iter1&& iter1, Iter2&& iter2) : iter1_(std::forward<Iter1>(iter1)), iter2_(std::forward<Iter2>(iter2))
+    explicit iterator_merger(Iter1&& iter1, Iter2&& iter2)
+        : iter1_(std::forward<Iter1>(iter1)),
+          iter2_(std::forward<Iter2>(iter2))
     {
     }
 
@@ -381,7 +396,8 @@ private:
     bool cache_valid_         = false;
 
 public:
-    explicit iterator_adapter(InnerIterator&& inner) : inner_iter_(std::forward<InnerIterator>(inner))
+    explicit iterator_adapter(InnerIterator&& inner)
+        : inner_iter_(std::forward<InnerIterator>(inner))
     {
     }
 
@@ -452,7 +468,8 @@ private:
     size_t current_col_ = 0;
 
 public:
-    explicit read_iterator(BlockMemoryRef const& memory_ref) : memory_ref_(memory_ref)
+    explicit read_iterator(BlockMemoryRef const& memory_ref)
+        : memory_ref_(memory_ref)
     {
     }
 
@@ -503,11 +520,13 @@ private:
     Lambda lambda_;
 
 public:
-    operation_iterator(const Lambda& lambda) : lambda_(lambda)
+    operation_iterator(const Lambda& lambda)
+        : lambda_(lambda)
     {
     }
 
-    operation_iterator(Lambda&& lambda) : lambda_(std::move(lambda))
+    operation_iterator(Lambda&& lambda)
+        : lambda_(std::move(lambda))
     {
     }
 

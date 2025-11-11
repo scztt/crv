@@ -112,9 +112,9 @@ using namespace phs;
 
 //             const auto block = pi.load_simd<4, 1>(0, 0);
 //             const simd::block<int, 4, 1, axis::col> expected{ { 1 }, { 1 }, { 1 }, { 1 } };
-//             INFO("block values: [" << block.at(0, 0) << ", " << block.at(1, 0) << ", " << block.at(2, 0) << ", " << block.at(3, 0) << ']');
-//             INFO("expected values: [" << expected.at(0, 0) << ", " << expected.at(1, 0) << ", " << expected.at(2, 0) << ", " << expected.at(3, 0) << ']');
-//             CHECK(block == expected);
+//             INFO("block values: [" << block.at(0, 0) << ", " << block.at(1, 0) << ", " << block.at(2, 0) << ", " << block.at(3, 0) <<
+//             ']'); INFO("expected values: [" << expected.at(0, 0) << ", " << expected.at(1, 0) << ", " << expected.at(2, 0) << ", " <<
+//             expected.at(3, 0) << ']'); CHECK(block == expected);
 
 //             constexpr auto pd = polynomial{ cv<axis::col>, 1.0, 2.0, 3.0 };
 

@@ -5,7 +5,6 @@
 #include <numerics.hpp>
 #include <simd/block.hpp>
 #include <simd/vector_functions.hpp>
-#include <util/apply_values.hpp>
 
 // ==============================================================================
 //                           SIMD BLOCK FUNCTIONS
@@ -97,7 +96,8 @@ inline auto vcat(const block<T, rows1, cols, axis>& top, const block<T, rows2, c
 // ==============================================================================
 
 template <typename T, size_t src_rows, size_t src_cols, size_t slice_rows, size_t slice_cols, axis axis>
-inline auto slice(const block<T, src_rows, src_cols, axis>& source, size_t start_row, size_t start_col) -> block<T, slice_rows, slice_cols, axis>
+inline auto slice(const block<T, src_rows, src_cols, axis>& source, size_t start_row, size_t start_col)
+    -> block<T, slice_rows, slice_cols, axis>
 {
     static_assert(slice_rows <= src_rows, "Slice rows must not exceed source rows");
     static_assert(slice_cols <= src_cols, "Slice cols must not exceed source cols");
@@ -152,10 +152,11 @@ inline auto transpose_block_memory(const block<T, rows, cols, axis_v>& input_blo
 // ==============================================================================
 
 template <typename first_t, typename... rest_t>
-concept same_shape_blocks = ((first_t::rows == rest_t::rows) && ...) && ((first_t::cols == rest_t::cols) && ...) && ((first_t::storage_axis == rest_t::storage_axis) && ...);
+concept same_shape_blocks = ((first_t::rows == rest_t::rows) && ...) && ((first_t::cols == rest_t::cols) && ...)
+                            && ((first_t::storage_axis == rest_t::storage_axis) && ...);
 
 template <typename func_t, same_shape_blocks... blocks_t>
-decltype(auto) for_each(func_t function, blocks_t... blocks)
+auto for_each(func_t function, blocks_t... blocks) -> decltype(auto)
 {
     using block_t = std::common_type_t<blocks_t...>;
     simd::vector<typename block_t::value_type, block_t::rows * block_t::cols> values;
@@ -171,6 +172,7 @@ decltype(auto) for_each(func_t function, blocks_t... blocks)
 // ==============================================================================
 
 // Generic broadcasting operation: 1×N op M×1 → M×N
+
 template <typename row_t, typename col_t, typename Op>
 constexpr auto broadcast_op(const row_t& row_vec, const col_t& col_vec, Op op)
 {
@@ -181,13 +183,30 @@ constexpr auto broadcast_op(const row_t& row_vec, const col_t& col_vec, Op op)
     {
         for (size_t col = 0; col < result_t::cols; ++col)
         {
-            auto row_val = row_vec[0, col];
-            auto col_val = col_vec[row, 0];
+            auto row_val = row_vec[row % row_t::rows, col];
+            auto col_val = col_vec[row, col % col_t::cols];
             result.set(row, col, op(row_val, col_val));
         }
     }
 
     return result;
+}
+
+template <typename row_t, typename col_t, typename Op>
+constexpr auto broadcast_op_order(const row_t& row_vec, const col_t& col_vec, Op op)
+{
+    if constexpr (row_t::rows == 1 && (col_t::cols == 1 || col_t::cols == row_t::cols))
+    {
+        return broadcast_op(row_vec, col_vec, op);
+    }
+    else if constexpr (col_t::rows == 1 && (row_t::cols == 1 || row_t::cols == col_t::cols))
+    {
+        return broadcast_op(col_vec, row_vec, op);
+    }
+    else
+    {
+        static_assert(false, "Invalid broadcast shapes");
+    }
 }
 
 // Operation functors
@@ -213,27 +232,48 @@ constexpr auto mod = [](auto a, auto b)
 {
     return a % b;
 };
+
+constexpr auto less_than = [](const auto& a, const auto& b)
+{
+    return a < b;
+};
+
+constexpr auto less_than_equal = [](const auto& a, const auto& b)
+{
+    return a <= b;
+};
+
+constexpr auto greater_than = [](const auto& a, const auto& b)
+{
+    return a > b;
+};
+
+constexpr auto greater_than_equal = [](const auto& a, const auto& b)
+{
+    return a >= b;
+};
+
 } // namespace ops
 
 // Convenience functions for common operations
 constexpr auto broadcast_add(const auto& row_vec, const auto& col_vec)
 {
-    return broadcast_op(row_vec, col_vec, ops::add);
+    return broadcast_op_order(row_vec, col_vec, ops::add);
 }
 
 constexpr auto broadcast_mul(const auto& row_vec, const auto& col_vec)
 {
-    return broadcast_op(row_vec, col_vec, ops::mul);
+    return broadcast_op_order(row_vec, col_vec, ops::mul);
 }
 
 constexpr auto broadcast_sub(const auto& row_vec, const auto& col_vec)
 {
-    return broadcast_op(row_vec, col_vec, ops::sub);
+    return broadcast_op_order(row_vec, col_vec, ops::sub);
 }
 
 constexpr auto broadcast_div(const auto& row_vec, const auto& col_vec)
 {
-    return broadcast_op(row_vec, col_vec, ops::div);
+    return broadcast_op_order(row_vec, col_vec, ops::div);
 }
 
 } // namespace detail

@@ -222,8 +222,6 @@ TEST_CASE("Interpolation")
 {
     using inputs_t = properties<inputs::audio_in_1, inputs::audio_in_2, inputs::multiplier, inputs::scale>;
 
-    const auto memory_1   = block_memory<double>::make(input_data_1.data(), cv<0>, cv<4>, cv<4>, cv<4>, cv<1>);
-    const auto memory_2   = block_memory<double>::make(input_data_2.data(), cv<0>, cv<4>, cv<4>, cv<4>, cv<1>);
     const auto multiplier = 1.0;
 
     namespace n = nodes;
@@ -259,7 +257,7 @@ TEST_CASE("Interpolation")
 
         constexpr auto graph = make_graph(result);
 
-        auto process_graph_simd = [&](auto const& inputs, size_t row_offset, size_t col_offset)
+        [[maybe_unused]] auto process_graph_simd = [&](auto const& inputs, size_t row_offset, size_t col_offset)
         {
             return visit_fold(make_visitor(inputs, row_offset, col_offset), with_options<simd_rows, simd_cols>(graph));
         };
@@ -294,9 +292,9 @@ TEST_CASE("Interpolation")
             CHECK_THAT(real_result, ApproximatelyEquals(col_expected, 1e-8)); // Should also be [0, 1, 2, 3]
 
             // Debug: Test the actual col_indices from the main graph
-            constexpr auto scale            = n::input(inputs::scale);
+            constexpr auto dbg_scale        = n::input(inputs::scale);
             constexpr auto main_col_indices = n::steps<double, axis::col>(
-                n::property(cursor, props::col_offset) * n::property(scale, props::cols_f), n::property(scale, props::cols_f),
+                n::property(cursor, props::col_offset) * n::property(dbg_scale, props::cols_f), n::property(dbg_scale, props::cols_f),
                 n::property(cursor, props::cols));
             constexpr auto main_col_graph = make_graph(main_col_indices);
             auto main_col_process         = [&](auto const& inputs, size_t row_offset, size_t col_offset)
@@ -423,10 +421,6 @@ TEST_CASE("Interpolation")
         SECTION("unit test simd::block index access")
         {
             // Test that we can correctly access specific elements of the index simd::blocks
-            const auto test_memory_1 = block_memory<double>::make(input_data_1.data(), cv<0>, cv<4>, cv<4>, cv<4>, cv<1>);
-            const auto test_memory_2 = block_memory<double>::make(input_data_2.data(), cv<0>, cv<4>, cv<4>, cv<4>, cv<1>);
-            auto inputs              = inputs_t::make(test_memory_1, test_memory_2, multiplier, has_scale::make(cv<1.0>, cv<1.0>));
-
             std::cout << "=== Testing simd::block index access ===" << std::endl;
 
             // Create test index blocks manually to verify access pattern
@@ -660,7 +654,12 @@ TEST_CASE("Interpolation")
     }
 }
 
-TEST_CASE("Subgraph Tests", "[partition]")
+namespace phs::props
+{
+constexpr auto count = tag_spec{ type_code_v<int>, options{ tag_v<struct count_tag> } };
+};
+
+TEST_CASE("Subgraph Tests")
 {
     namespace n = nodes;
 
@@ -684,5 +683,47 @@ TEST_CASE("Subgraph Tests", "[partition]")
         CHECK(unwrap_value(result_a2) == 100.0);
         CHECK(unwrap_value(result_b1) == 50.0);
         CHECK(unwrap_value(result_b2) == 99.0);
+    }
+
+    SECTION("Subgraph sum")
+    {
+        using inputs_t = properties<props::count>;
+
+        constexpr auto voice_graph = []()
+        {
+            auto cursor = n::cursor();
+
+            constexpr auto rows       = n::property(cursor, props::rows);
+            constexpr auto cols       = n::property(cursor, props::cols);
+            constexpr auto col_offset = n::property(cursor, props::col_offset);
+
+            auto steps = n::steps<double, axis::col>(col_offset, cv<1>, cols);
+
+            return n::constant<2.0>() * n::resize_wrap(steps, rows, cols);
+        };
+
+        SECTION("1x2 processing")
+        {
+            constexpr auto count = n::input(props::count);
+            constexpr auto sum   = n::subgraph_sum<2, 2>(count, n::cursor(), voice_graph())();
+            constexpr auto graph = make_graph(sum);
+
+            auto inputs = inputs_t::make(cv<10>);
+            auto result = visit_fold(make_visitor(inputs, 0, 0), graph);
+
+            CHECK(unwrap_value(result) == simd::block<double, 1, 4, axis::col>{ { 0.0, 20.0, 40.0, 60.0 } });
+        }
+
+        SECTION("6x6 processing")
+        {
+            constexpr auto count = n::input(props::count);
+            constexpr auto sum   = n::subgraph_sum<4, 4>(count, n::cursor(), voice_graph())();
+            constexpr auto graph = make_graph(sum);
+
+            auto inputs = inputs_t::make(cv<10>);
+            auto result = visit_fold(make_visitor(inputs, 0, 0), graph);
+
+            CHECK(unwrap_value(result) == simd::block<double, 1, 4, axis::col>{ { 0.0, 20.0, 40.0, 60.0 } });
+        }
     }
 }

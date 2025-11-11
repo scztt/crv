@@ -238,7 +238,7 @@ TEST_CASE("visit_graph with matching graph structures", "[graph][visitor]")
     STATIC_CHECK(graph2.size() == 3);
 
     // Visitor that multiplies corresponding nodes
-    auto multiply_visitor = [](auto... values)
+    [[maybe_unused]] auto multiply_visitor = [](auto... values)
     {
         if constexpr (sizeof...(values) == 0)
         {

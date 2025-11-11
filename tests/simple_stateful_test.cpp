@@ -1,5 +1,5 @@
-#include "graph_helpers.hpp"
 #include <catch2/catch_test_macros.hpp>
+#include <graph_helpers.hpp>
 
 using namespace phs;
 using namespace digraph;

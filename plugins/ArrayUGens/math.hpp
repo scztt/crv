@@ -128,13 +128,13 @@ constexpr auto sin_pure = [](auto x)
     return std::sin(x);
 };
 
-auto sin_poly(auto x)
+constexpr auto sin_poly(auto x)
 {
     auto x2 = x * x;
     return x * (1.0 - x2 * (1.0 / 6.0 - x2 * (1.0 / 120.0 - x2 * (1.0 / 5040.0))));
 };
 
-auto sin_fast(auto x)
+constexpr auto sin_fast(auto x)
 {
     x = fmodf(x + pi, 2.0 * pi) - pi;
 
@@ -146,6 +146,62 @@ auto sin_fast(auto x)
     return P * (y * abs(y) - y) + y;
 }
 
+constexpr auto cos_pure = [](auto x)
+{
+    return std::cos(x);
+};
+
+constexpr auto cos_poly(auto x)
+{
+    auto x2 = x * x;
+    return 1.0 - x2 * (0.5 - x2 * (1.0 / 24.0 - x2 * (1.0 / 720.0)));
+};
+
+// Block-aware fast cos approximation. Uses block-native arithmetic
+// (block +, *, abs, floor via __builtin) so it can be called directly
+// on a simd::block without per-element dispatch.
+constexpr auto cos_fast(auto x)
+{
+    constexpr auto pi_f    = static_cast<float>(pi);
+    constexpr auto two_pi  = 2.0f * pi_f;
+    constexpr auto inv_2pi = 1.0f / two_pi;
+
+    // cos(x) = sin(x + π/2)
+    auto xp = x + pi_f * 0.5f;
+
+    // Range reduction to [-π, π] via floor (no fmod library call)
+    using x_t = std::remove_cvref_t<decltype(x)>;
+    if constexpr (simd::is_block<x_t>)
+    {
+        auto raw = ((xp + pi_f) * inv_2pi).raw();
+        auto n   = x_t{ __builtin_elementwise_floor(raw) };
+        xp       = xp - n * two_pi;
+    }
+    else
+    {
+        auto n = std::floor((xp + pi_f) * inv_2pi);
+        xp     = xp - n * two_pi;
+    }
+
+    // Parabola approximation of sin(xp) on [-π, π]
+    constexpr auto B = 4.0f / pi_f;
+    constexpr auto C = -4.0f / (pi_f * pi_f);
+    constexpr auto P = 0.225f;
+
+    if constexpr (simd::is_block<x_t>)
+    {
+        auto abs_xp = x_t{ __builtin_elementwise_abs(xp.raw()) };
+        auto y      = B * xp + C * xp * abs_xp;
+        auto abs_y  = x_t{ __builtin_elementwise_abs(y.raw()) };
+        return P * (y * abs_y - y) + y;
+    }
+    else
+    {
+        auto y = B * xp + C * xp * std::fabs(xp);
+        return P * (y * std::fabs(y) - y) + y;
+    }
+}
+
 } // namespace detail
 
 constexpr auto min   = apply_values<detail::min>;
@@ -155,18 +211,18 @@ constexpr auto clamp = apply_values<detail::clamp>;
 constexpr auto fmodf = apply_values<detail::fmodf>;
 constexpr auto abs   = apply_values<detail::abs>;
 
-auto floor(auto v)
+constexpr auto floor(auto v)
     requires(!is_vector_v<decltype(unwrap_value(v))>)
 {
     return apply_values<detail::floor_scalar>(v);
 };
 
-auto floor(is_vector_v auto v)
+constexpr auto floor(is_vector_v auto v)
 {
     return apply_values<detail::floor_vector>(v);
 };
 
-auto linlin(auto in, auto in_min, auto in_max, auto out_min, auto out_max)
+constexpr auto linlin(auto in, auto in_min, auto in_max, auto out_min, auto out_max)
 {
     return out_min + ((in - in_min) * (out_max - out_min)) / (in_max - in_min);
 };
@@ -179,7 +235,7 @@ enum sin_algo
 };
 
 template <sin_algo algo = pure>
-auto sin(auto x)
+constexpr auto sin(auto x)
 {
     if constexpr (algo == pure)
     {
@@ -196,6 +252,27 @@ auto sin(auto x)
     else
     {
         return apply_values<detail::sin_pure>(x);
+    }
+}
+
+template <sin_algo algo = pure>
+constexpr auto cos(auto x)
+{
+    if constexpr (algo == pure)
+    {
+        return apply_values<detail::cos_pure>(x);
+    }
+    else if constexpr (algo == poly)
+    {
+        return detail::cos_poly(x);
+    }
+    else if constexpr (algo == fast)
+    {
+        return detail::cos_fast(x);
+    }
+    else
+    {
+        return apply_values<detail::cos_pure>(x);
     }
 }
 

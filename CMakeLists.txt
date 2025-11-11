@@ -64,25 +64,35 @@ set(WARNING_FLAGS
     -Wdisabled-optimization
     -Wformat=2
     -Winit-self
-    -Wlogical-op
     -Wmissing-declarations
     -Wmissing-include-dirs
-    -Wnoexcept
     -Wold-style-cast
     -Woverloaded-virtual
     -Wredundant-decls
     -Wshadow
     -Wsign-promo
-    -Wstrict-null-sentinel
     -Wstrict-overflow=5
     -Wswitch-default
     -Wundef
     -Wunused
-    -Wuseless-cast
     # Disabled
     -Wno-sign-conversion
+    -Wno-c2y-extensions
     -Wno-sign-compare
+    # Diagnostics readability
+    -ftemplate-backtrace-limit=5
+    -fdiagnostics-show-template-tree
 )
+
+# GCC-only warning flags
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    list(APPEND WARNING_FLAGS
+        -Wlogical-op
+        -Wnoexcept
+        -Wstrict-null-sentinel
+        -Wuseless-cast
+    )
+endif()
 # 
 ####################################################################################################
 
@@ -146,6 +156,9 @@ add_executable(tests
     tests/simd/vector_functions.cpp
     tests/simd/block_operators.cpp
     tests/simd/transpose_memory_test.cpp
+    tests/window_function_tests.cpp
+    tests/window_assembly.cpp
+    tests/interpolation_correctness.cpp
 )
 
 target_include_directories(tests PRIVATE tests/)
@@ -163,30 +176,31 @@ target_precompile_headers(tests PRIVATE plugins/ArrayUGens/prefix.hpp)
 
 ####################################################################################################
 ## talk_examples
-add_executable(talk_examples
-    plugins/ArrayUGens/talk_examples.cpp
-    plugins/ArrayUGens/talk_examples/compile_time_values_1.cpp
-)
+# add_executable(talk_examples
+#     plugins/ArrayUGens/talk_examples.cpp
+#     plugins/ArrayUGens/talk_examples/compile_time_values_1.cpp
+# )
 
-target_link_libraries(talk_examples 
-    PRIVATE 
-    ArrayUGens
-)
+# target_link_libraries(talk_examples
+#     PRIVATE
+#     ArrayUGens
+# )
 ####################################################################################################
 
 ####################################################################################################
 ## benchmarks
 add_executable(benchmarks
-    plugins/ArrayUGens/talk_examples.cpp
+    # plugins/ArrayUGens/talk_examples.cpp
     tests/performance_benchmarks.cpp
     tests/interpolation_benchmarks.cpp
-    tests/granular_synthesis_benchmarks.cpp
+    tests/interpolation_assembly.cpp
+    tests/window_function_tests.cpp
+    tests/interpolation_correctness.cpp
+    # tests/granular_synthesis_benchmarks.cpp
 )
 
 # Configure benchmarks executable  
 target_link_libraries(benchmarks 
-    PUBLIC 
-    kfr 
     PRIVATE 
     ArrayUGens
     Catch2::Catch2WithMain
@@ -196,23 +210,29 @@ target_include_directories(benchmarks PRIVATE tests/)
 
 target_compile_definitions(benchmarks PRIVATE ENABLE_BENCHMARKS)
 target_link_options(benchmarks PRIVATE -flto)
-target_compile_options(benchmarks PRIVATE
-    -O3
-    -flto
-    -ffast-math
-    -fvectorize
-    -fslp-vectorize
-    -funroll-loops
-    -march=native
-    -fno-ident
-    -fvisibility=hidden
-    -ffunction-sections
-    -fdata-sections
-    -fno-stack-protector
-    -fno-unwind-tables
-    -fno-asynchronous-unwind-tables
-    -fomit-frame-pointer
-)
+if(CMAKE_BUILD_TYPE MATCHES "Release|RelWithDebInfo")
+    target_compile_options(benchmarks PRIVATE
+        -O3
+        -flto
+        -ffast-math
+        -fvectorize
+        -fslp-vectorize
+        -funroll-loops
+        -march=native
+        -fno-ident
+        -fvisibility=hidden
+        -ffunction-sections
+        -fdata-sections
+        -fno-stack-protector
+        -fno-unwind-tables
+        -fno-asynchronous-unwind-tables
+        -fverbose-asm
+        -fomit-frame-pointer
+        -fkeep-inline-functions
+        -fno-eliminate-unused-debug-symbols
+        -g0
+    )
+endif()
 
 if(CMAKE_BUILD_TYPE MATCHES "Debug")
     target_compile_options(benchmarks PRIVATE -g0 -UNDEBUG -UKFR_DEBUG)
@@ -224,6 +244,98 @@ endif()
 # include(CTest)
 # include(Catch)
 # catch_discover_tests(tests)
+
+####################################################################################################
+## asm — build target that compiles assembly sources and dumps readable disassembly
+##
+## Usage:  cmake --build <build-dir> --target asm
+## Output: <build-dir>/asm/<source-stem>.s  for every source file
+##
+## The .s files contain only the extern "C" functions (clean symbol names),
+## with full NEON mnemonics and interleaved source annotations.
+####################################################################################################
+
+add_executable(asm_bin EXCLUDE_FROM_ALL
+    tests/window_assembly.cpp
+    tests/interpolation_assembly.cpp
+)
+
+target_link_libraries(asm_bin
+    PRIVATE
+    ArrayUGens
+    Catch2::Catch2WithMain
+)
+
+target_include_directories(asm_bin PRIVATE tests/)
+
+# Optimized for production-quality codegen + readable assembly
+target_compile_options(asm_bin PRIVATE
+    -O3
+    -march=native
+    -fvectorize
+    -fslp-vectorize
+    -funroll-loops
+    -fno-ident
+    -fvisibility=hidden
+    -ffunction-sections
+    -fdata-sections
+    -fno-stack-protector
+    -fno-unwind-tables
+    -fno-asynchronous-unwind-tables
+    -fomit-frame-pointer
+    -fverbose-asm
+    -g                              # source-level debug info for --source interleaving
+    # Vectorization diagnostics (appear during build)
+    -Rpass=loop-vectorize
+    -Rpass-missed=loop-vectorize
+    -Rpass-analysis=loop-vectorize
+    -fsave-optimization-record
+)
+
+target_link_options(asm_bin PRIVATE
+    -ffunction-sections
+    -Wl,-dead_strip
+)
+
+# Suppress NDEBUG/assert overhead
+target_compile_definitions(asm_bin PRIVATE NDEBUG)
+
+# Find llvm-objdump (same toolchain as compiler)
+get_filename_component(LLVM_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+find_program(LLVM_OBJDUMP llvm-objdump HINTS "${LLVM_BIN_DIR}" REQUIRED)
+
+set(ASM_OUTPUT_DIR "${CMAKE_BINARY_DIR}/asm")
+file(MAKE_DIRECTORY "${ASM_OUTPUT_DIR}")
+
+# Collect the assembly source stems for the post-build dump
+set(ASM_SOURCE_STEMS window_assembly interpolation_assembly)
+
+# Find llvm-cxxfilt for demangling
+find_program(LLVM_CXXFILT llvm-cxxfilt HINTS "${LLVM_BIN_DIR}" REQUIRED)
+
+# Assembly dump script (checked in at cmake/dump_asm.sh)
+# Filters to global functions only, excluding template instantiations
+
+# Build the list of object file paths (CMake puts them under CMakeFiles/asm_bin.dir/)
+set(ASM_OBJ_DIR "${CMAKE_BINARY_DIR}/CMakeFiles/asm_bin.dir")
+set(ASM_OBJ_FILES "")
+foreach(stem ${ASM_SOURCE_STEMS})
+    list(APPEND ASM_OBJ_FILES "${ASM_OBJ_DIR}/tests/${stem}.cpp.o")
+endforeach()
+
+# After building, dump disassembly from each .o file (preserves all local symbols)
+add_custom_command(TARGET asm_bin POST_BUILD
+    COMMAND sh "${CMAKE_SOURCE_DIR}/cmake/dump_asm.sh"
+        "${LLVM_OBJDUMP}"
+        "${LLVM_CXXFILT}"
+        "${ASM_OUTPUT_DIR}"
+        ${ASM_OBJ_FILES}
+    COMMENT "Dumping assembly to ${ASM_OUTPUT_DIR}/"
+    VERBATIM
+)
+
+# Umbrella target
+add_custom_target(asm DEPENDS asm_bin)
 
 ####################################################################################################
 # END PLUGIN TARGET DEFINITION

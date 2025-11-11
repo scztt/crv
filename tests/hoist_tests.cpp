@@ -41,8 +41,7 @@ TEST_CASE("Hoist Test from graph_processing.hpp", "[hoist][integration]")
 
                 return std::make_pair(props[props::rows].get(), props[props::cols].get());
             },
-            row_hoist,
-            col_hoist);
+            row_hoist, col_hoist);
 
         auto [result_row, result_col] = hoist_fn(v);
 
@@ -115,10 +114,10 @@ TEST_CASE("Hoist Range - Multiple Ranges", "[hoist][range][multiple]")
                 CHECK(is_cv_any<decltype(props[props::rows])>);
                 CHECK(is_cv_any<decltype(props[props::cols])>);
 
-                calls.emplace_back(props[props::row_offset].get(), props[props::rows].get(), props[props::col_offset].get(), props[props::cols].get());
+                calls.emplace_back(
+                    props[props::row_offset].get(), props[props::rows].get(), props[props::col_offset].get(), props[props::cols].get());
             },
-            row_range,
-            col_range)(p);
+            row_range, col_range)(p);
 
         CHECK(call_count == 9);
         CHECK(!calls.empty());

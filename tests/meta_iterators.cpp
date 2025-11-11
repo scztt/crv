@@ -75,7 +75,8 @@ struct iterator_node
     size_t call_count      = 0;
     size_t increment_count = 0; // Track actual increments
 
-    explicit iterator_node(auto, auto, Lambda l) : lambda(std::move(l))
+    explicit iterator_node(auto, auto, Lambda l)
+        : lambda(std::move(l))
     {
     }
 
@@ -239,7 +240,8 @@ TEST_CASE("Meta-iterator with digraph visualization", "[meta_iterator][digraph]"
 
                 // Track increments
                 std::array prev_inc{ 0, 0, 0, 0 };
-                std::array curr_inc{ meta.template get<0>().get_increment_count(), meta.template get<1>().get_increment_count(), meta.template get<2>().get_increment_count(), meta.template get<3>().get_increment_count() };
+                std::array curr_inc{ meta.template get<0>().get_increment_count(), meta.template get<1>().get_increment_count(),
+                                     meta.template get<2>().get_increment_count(), meta.template get<3>().get_increment_count() };
 
                 bool any_increment = false;
                 for (int i = 0; i < 4; i++)

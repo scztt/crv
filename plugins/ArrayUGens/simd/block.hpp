@@ -38,15 +38,18 @@ struct block
     block& operator=(block&&)      = default;
     ~block()                       = default;
 
-    explicit block(const simd::vector<T, rows * cols>& v) : value(v)
+    explicit block(const simd::vector<T, rows * cols>& v)
+        : value(v)
     {
     }
-    explicit block(simd::vector<T, rows * cols>&& v) : value(std::move(v))
+    explicit block(simd::vector<T, rows * cols>&& v)
+        : value(std::move(v))
     {
     }
 
     // Fill constructor
-    explicit block(T fill_value) : value(simd::vector_filled<rows * cols>(fill_value))
+    explicit block(T fill_value)
+        : value(simd::vector_filled<rows * cols>(fill_value))
     {
     }
 
@@ -147,9 +150,52 @@ struct block
     }
 
     // Mutable raw access
-    T* mutable_raw()
+    auto mutable_raw() -> T*
     {
         return reinterpret_cast<T*>(&value);
+    }
+
+    template <axis fold_axis>
+    auto fold_sum() const
+    {
+        using result_t = std::conditional_t<fold_axis == axis::row, block<T, 1, cols, axis::col>, block<T, rows, 1, axis::row>>;
+
+        if constexpr (fold_axis == axis::row && axis_v == axis::col)
+        {
+            // Case 1: Column-major storage, folding rows
+            // { 1, 2,
+            //   3, 4 } -> { 1, 2 } + { 3, 4 }, axis::col
+            //
+            auto summed = simd::chunk_sum<cols, T, total_size>(value);
+            return result_t{ summed };
+        }
+        else if constexpr (fold_axis == axis::col && axis_v == axis::row)
+        {
+            // Case 2: Row-major storage, folding columns
+            // { 1, 3,
+            //   2, 4 } -> { 1, 2 } + { 3, 4 }, axis::row
+            // Each row is sequential - use chunk_reduce to sum columns within each row
+            auto summed = simd::chunk_sum<cols, T, total_size>(value);
+            return result_t{ summed };
+        }
+        else if constexpr (fold_axis == axis::row && axis_v == axis::row)
+        {
+            // Case 3: Row-major storage, folding rows
+            // { 1, 3
+            //   2, 4 } -> { 1 + 2, 3 + 4 }, axis::col
+            // Use chunk_sum to add corresponding elements from each row
+            auto reduced = simd::chunk_reduce<cols, T, total_size>(value);
+            return result_t{ reduced };
+        }
+        else // fold_axis == axis::col && axis_v == axis::col
+        {
+            // Case 4: Column-major storage, folding columns
+            // { 1, 2,
+            //   3, 4 } -> { 1 + 2, 3 + 4 }, axis::row
+            // Use chunk_sum to add corresponding elements from each column
+            auto reduced = simd::chunk_reduce<cols, T, total_size>(value);
+            return result_t{ reduced };
+        }
     }
 
     // 2D access
@@ -192,7 +238,10 @@ struct block
         block& block;
         size_t row, col;
 
-        element_proxy(struct block& b, size_t r, size_t c) : block(b), row(r), col(c)
+        element_proxy(struct block& b, size_t r, size_t c)
+            : block(b),
+              row(r),
+              col(c)
         {
         }
 
@@ -201,7 +250,7 @@ struct block
             return block[row, col];
         }
 
-        element_proxy& operator=(T val)
+        auto operator=(T val) -> element_proxy&
         {
             block.set(row, col, val);
             return *this;
@@ -214,11 +263,11 @@ struct block
     }
 
     // Convenience operators
-    T operator()(size_t row, size_t col) const
+    auto operator()(size_t row, size_t col) const -> T
     {
         return at(row, col);
     }
-    element_proxy operator()(size_t row, size_t col)
+    auto operator()(size_t row, size_t col) -> element_proxy
     {
         return at(row, col);
     }

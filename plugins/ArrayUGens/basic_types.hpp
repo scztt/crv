@@ -37,6 +37,10 @@ concept is_no_state = std::is_same_v<type, no_state>;
 
 } // namespace detail
 
+// @TODO: In most cases, this axis enum only indicates a STORAGE axis, which should not affect behavior.
+// But in a few cases (e.g. a steps function) this has a material affect on calculations.
+// We should separate these two cases, otherwise very subtle axis bugs are easy to miss!
+// e.g. axis and storage_axis, probably
 enum class axis
 {
     row,

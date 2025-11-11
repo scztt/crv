@@ -1,8 +1,8 @@
 #pragma once
 
-#include "compile_time_values.hpp"
-#include "tag.hpp"
+#include <compile_time_values.hpp>
 #include <graph/graph_processing.hpp>
+#include <tag.hpp>
 
 #include <tuple>
 #include <type_traits>
@@ -125,7 +125,8 @@ constexpr auto div_tuples(std::tuple<As...> a, std::tuple<Bs...> b)
                return a / b;
            },
            opts>;
-    constexpr auto result = cross_merge_tuples_t_impl<0>(divide, a, b, std::make_index_sequence<sizeof...(As)>{}, std::make_index_sequence<sizeof...(Bs)>{});
+    constexpr auto result =
+        cross_merge_tuples_t_impl<0>(divide, a, b, std::make_index_sequence<sizeof...(As)>{}, std::make_index_sequence<sizeof...(Bs)>{});
 }
 
 template <typename tuple_a_t, typename tuple_b_t>

@@ -68,35 +68,6 @@ struct chain_mixins_impl<std::tuple<First, Remaining...>>
 template <typename Tuple>
 using chain_mixins = chain_mixins_impl<Tuple>::type;
 
-template <typename derived_t>
-struct get_derived
-{
-    constexpr auto derived()
-    {
-        return static_cast<derived_t&>(*this);
-    }
-
-    constexpr auto derived() const
-    {
-        return static_cast<derived_t const&>(*this);
-    }
-};
-
-// Base mixin that provides derived() casting - inherit from this to eliminate boilerplate
-template <typename derived_t>
-struct base_mixin
-{
-    constexpr auto derived()
-    {
-        return static_cast<derived_t&>(*this);
-    }
-
-    constexpr auto derived() const
-    {
-        return static_cast<derived_t const&>(*this);
-    }
-};
-
 // Primary mixin_all for variadic template parameters
 template <template <typename> typename... mixins_t>
 struct mixin_all

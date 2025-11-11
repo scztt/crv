@@ -131,7 +131,7 @@ inline auto vector_filled(vector<T, smaller_size> value) -> vector<T, size>
 // ==============================================================================
 
 template <typename T, size_t rows, size_t cols, axis input_axis>
-inline vector<T, rows * cols> transpose_vector(const vector<T, rows * cols>& input)
+inline auto transpose_vector(const vector<T, rows * cols>& input) -> vector<T, rows * cols>
 {
     vector<T, rows * cols> result;
 
@@ -194,6 +194,53 @@ auto for_each(const vector<T, size>& input, Func function)
     }(std::make_index_sequence<size>());
 }
 
+// Divide a vector into chunks and add them as vectors
+// e.g. vector<T, 8> with chunk_size=2 -> vector<T, 2> (sum of 4 chunks)
+template <size_t chunk_size, typename T, size_t size>
+    requires(size % chunk_size == 0)
+constexpr inline auto chunk_sum(const vector<T, size>& vec) -> vector<T, chunk_size>
+{
+    constexpr size_t num_chunks = size / chunk_size;
+    vector<T, chunk_size> result{};
+
+    // Add each chunk to the result
+    for (size_t chunk = 0; chunk < num_chunks; ++chunk)
+    {
+        // Reinterpret cast to get chunk as a vector
+        const auto& chunk_vec = reinterpret_cast<const vector<T, chunk_size>&>(reinterpret_cast<const T*>(&vec)[chunk * chunk_size]);
+
+        // Add this chunk to result
+        for (size_t i = 0; i < chunk_size; ++i)
+        {
+            result[i] += chunk_vec[i];
+        }
+    }
+
+    return result;
+}
+
+// Reduce a vector by summing consecutive pairs into a smaller vector
+// e.g. {1, 2, 3, 4} -> {1+2, 3+4} (size 4 -> size 2 with reduction_factor=2)
+template <size_t reduction_factor, typename T, size_t size>
+    requires(size % reduction_factor == 0)
+constexpr inline auto chunk_reduce(const vector<T, size>& vec) -> vector<T, size / reduction_factor>
+{
+    constexpr size_t result_size = size / reduction_factor;
+    vector<T, result_size> result{};
+
+    for (size_t i = 0; i < result_size; ++i)
+    {
+        T sum = T{ 0 };
+        for (size_t j = 0; j < reduction_factor; ++j)
+        {
+            sum += vec[i * reduction_factor + j];
+        }
+        result[i] = sum;
+    }
+
+    return result;
+}
+
 // ==============================================================================
 //                           UTILITY FUNCTIONS
 // ==============================================================================
@@ -249,6 +296,8 @@ constexpr auto steps_v = detail::steps_v<T, size>;
 using detail::make_vector;
 
 using detail::cast;
+using detail::chunk_reduce;
+using detail::chunk_sum;
 using detail::for_each;
 using detail::gather_load;
 using detail::maybe_broadcast;

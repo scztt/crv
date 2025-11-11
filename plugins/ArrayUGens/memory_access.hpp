@@ -51,31 +51,24 @@ struct memory_layout_mixin
     template <typename derived_t>
     struct block_memory
     {
-        constexpr auto derived()
-        {
-            return static_cast<derived_t*>(this);
-        }
-        constexpr auto derived() const
-        {
-            return static_cast<derived_t const*>(this);
-        }
-
         // Scalar access: ptr, x, y -> ptr
-        constexpr T* operator()(T* ptr, auto x, auto y) const
+        constexpr auto operator()(this derived_t const& derived, T* ptr, auto x, auto y) -> T*
         {
-            assert(x < derived()->prop(props::used_cols));
-            assert(y < derived()->prop(props::used_rows));
+            assert(x < derived.prop(props::used_cols));
+            assert(y < derived.prop(props::used_rows));
 
-            auto offset = calculate_offset(x, y);
+            auto offset = derived.calculate_offset(x, y);
             return ptr + offset;
         }
 
         // SIMD block access: ptr, simd::block x, simd::block y -> simd::block of ptrs
         template <typename X_T, typename Y_T, size_t rows, size_t cols, axis block_axis>
-        constexpr auto operator()(T* ptr, const simd::block<X_T, rows, cols, block_axis>& x, const simd::block<Y_T, rows, cols, block_axis>& y) const
+        constexpr auto operator()(
+            this derived_t const& derived, T* ptr, const simd::block<X_T, rows, cols, block_axis>& x,
+            const simd::block<Y_T, rows, cols, block_axis>& y)
         {
             // TODO: Add proper vectorized bounds checking
-            auto offsets = calculate_offset(x, y);
+            auto offsets = derived.calculate_offset(x, y);
 
             // Convert offsets to pointers
             simd::block<T, rows, cols, block_axis> result;
@@ -92,15 +85,17 @@ struct memory_layout_mixin
 
         // Span access returning simd::block of specified size
         template <size_t result_rows, size_t result_cols, axis result_axis = axis::col>
-        constexpr auto load_block(T* ptr, auto row_offset, auto col_offset) const -> simd::block<T, result_rows, result_cols, result_axis>
+        constexpr auto load_block(this derived_t const& derived, T* ptr, auto row_offset, auto col_offset)
+            -> simd::block<T, result_rows, result_cols, result_axis>
         {
             // Assert that result block is large enough to hold the spans
-            assert(row_offset + result_rows <= derived()->prop(props::used_rows));
-            assert(col_offset + result_cols <= derived()->prop(props::used_cols));
+            assert(row_offset + result_rows <= derived.prop(props::used_rows));
+            assert(col_offset + result_cols <= derived.prop(props::used_cols));
 
-            static_assert(is_cv_any<decltype(derived()->prop(props::major_axis))>, "Major axis property must be a constant value at compile time");
+            static_assert(
+                is_cv_any<decltype(derived.prop(props::major_axis))>, "Major axis property must be a constant value at compile time");
             // @TODO can we ditch this branch? but i guess we want this to be runtime variant too...
-            if (derived()->prop(props::major_axis) == axis::row)
+            if (derived.prop(props::major_axis) == axis::row)
             {
                 simd::block<T, result_rows, result_cols, axis::row> result;
 
@@ -111,7 +106,7 @@ struct memory_layout_mixin
                     {
                         auto final_col = col + col_offset;
                         auto final_row = row + row_offset;
-                        result.set(row, col, *(*derived())(ptr, final_col, final_row));
+                        result.set(row, col, *(derived(ptr, final_col, final_row)));
                     }
                 }
 
@@ -128,7 +123,7 @@ struct memory_layout_mixin
                     {
                         auto final_col = col + col_offset;
                         auto final_row = row + row_offset;
-                        result.set(row, col, *(*derived())(ptr, final_row, final_col));
+                        result.set(row, col, *(derived(ptr, final_row, final_col)));
                     }
                 }
 
@@ -139,12 +134,12 @@ struct memory_layout_mixin
     private:
         // Core memory offset calculation accounting for block structure
         // Works on both scalars and simd::blocks
-        constexpr auto calculate_offset(auto x, auto y) const
+        constexpr auto calculate_offset(this derived_t const& derived, auto x, auto y)
         {
-            auto block_cols     = derived()->prop(props::block_cols);
-            auto block_rows     = derived()->prop(props::block_rows);
-            auto blocks_per_row = derived()->prop(props::blocks_per_row);
-            auto blocks_per_col = derived()->prop(props::blocks_per_col);
+            auto block_cols     = derived.prop(props::block_cols);
+            auto block_rows     = derived.prop(props::block_rows);
+            auto blocks_per_row = derived.prop(props::blocks_per_row);
+            auto blocks_per_col = derived.prop(props::blocks_per_col);
 
             // Which block are we in?
             auto block_x = x / block_cols;
@@ -154,7 +149,7 @@ struct memory_layout_mixin
             auto in_block_x = x % block_cols;
             auto in_block_y = y % block_rows;
 
-            auto axis_value = derived()->prop(props::major_axis);
+            auto axis_value = derived.prop(props::major_axis);
 
             if (axis_value == axis::row)
             {
@@ -177,14 +172,16 @@ struct memory_layout_mixin
         template <size_t result_rows, size_t result_cols, axis result_axis = axis::row, typename Start_T, typename Size_T>
         constexpr auto operator()(T* ptr, const span<Start_T, Size_T>& x_span, auto y) const
         {
-            return (*this).template operator()<result_rows, result_cols, result_axis>(ptr, x_span, span<std::remove_cvref_t<decltype(y)>, std::remove_cvref_t<decltype(cv<1>)>>{ y, cv<1> });
+            return (*this).template operator()<result_rows, result_cols, result_axis>(
+                ptr, x_span, span<std::remove_cvref_t<decltype(y)>, std::remove_cvref_t<decltype(cv<1>)>>{ y, cv<1> });
         }
 
         // Span access for y - must specify result block size
         template <size_t result_rows, size_t result_cols, axis result_axis = axis::row, typename Start_T, typename Size_T>
         constexpr auto operator()(T* ptr, auto x, const span<Start_T, Size_T>& y_span) const
         {
-            return (*this).template operator()<result_rows, result_cols, result_axis>(ptr, span<std::remove_cvref_t<decltype(x)>, std::remove_cvref_t<decltype(cv<1>)>>{ x, cv<1> }, y_span);
+            return (*this).template operator()<result_rows, result_cols, result_axis>(
+                ptr, span<std::remove_cvref_t<decltype(x)>, std::remove_cvref_t<decltype(cv<1>)>>{ x, cv<1> }, y_span);
         }
     };
 
@@ -192,7 +189,9 @@ struct memory_layout_mixin
 };
 
 template <typename T>
-using memory_layout = properties<memory_layout_mixin<T>::option, props::total_rows, props::total_cols, props::used_rows, props::used_cols, props::block_rows, props::block_cols, props::blocks_per_row, props::blocks_per_col, props::major_axis>;
+using memory_layout = properties<
+    memory_layout_mixin<T>::option, props::total_rows, props::total_cols, props::used_rows, props::used_cols, props::block_rows,
+    props::block_cols, props::blocks_per_row, props::blocks_per_col, props::major_axis>;
 
 namespace
 {

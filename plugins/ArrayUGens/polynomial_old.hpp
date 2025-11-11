@@ -47,7 +47,8 @@ struct polynomial_step : finite_difference_step<value_t, fd_step::polynomial>
 
     // Constructor for easy initialization
     template <typename... args_t>
-    constexpr polynomial_step(args_t&&... args) : coeffs{ std::forward<args_t>(args)... }
+    constexpr polynomial_step(args_t&&... args)
+        : coeffs{ std::forward<args_t>(args)... }
     {
     }
 };

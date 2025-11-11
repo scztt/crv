@@ -3,12 +3,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
-#include "graph_helpers.hpp"
 #include <basic_types.hpp>
 #include <compile_time_values.hpp>
 #include <graph/digraph.hpp>
 #include <graph/graph_processing.hpp>
 #include <graph/memory.hpp>
+#include <graph_helpers.hpp>
 #include <meta_iterator.hpp>
 #include <node_syntax.hpp>
 #include <overload.hpp>
@@ -49,7 +49,7 @@ concept has_state = requires(type t) {
     { t.initial_state() };
 };
 
-constexpr auto iterator_visitor = [](auto value, auto... inputs)
+constexpr auto iterator_visitor = [](auto value, auto...)
 {
     if constexpr (has_state<decltype(value)>)
     {

@@ -27,7 +27,8 @@ struct dim
 
 struct iterator
 {
-    constexpr iterator(size_t row, size_t col) : dimensions{ row, col }
+    constexpr iterator(size_t row, size_t col)
+        : dimensions{ row, col }
     {
     }
     const dim dimensions;
@@ -186,7 +187,8 @@ constexpr auto find_transform()
             {
                 return parallel{ target.cols / source.cols, direction::col, iteration_axis };
             }
-            else if constexpr ((iter_dir == direction::col && source.rows == target.rows) || (iter_dir == direction::row && source.cols == target.cols))
+            else if constexpr (
+                (iter_dir == direction::col && source.rows == target.rows) || (iter_dir == direction::row && source.cols == target.cols))
             {
                 return iteration_axis;
             }
@@ -232,14 +234,20 @@ static_assert(find_transform<{ 1, 4 }, { 4, 4 }, direction::col>() == parallel{ 
 static_assert(find_transform<{ 1, 4 }, { 4, 4 }, direction::row>() == grow{ 4, direction::row, iterator{ 1, 4 } });
 
 // Multi-step transformations
-static_assert(find_transform<{ 1, 1 }, { 2, 2 }, direction::col>() == parallel{ 2, direction::row, grow{ 2, direction::col, iterator{ 1, 1 } } });
-static_assert(find_transform<{ 1, 1 }, { 2, 2 }, direction::row>() == parallel{ 2, direction::col, grow{ 2, direction::row, iterator{ 1, 1 } } });
-static_assert(find_transform<{ 1, 2 }, { 4, 4 }, direction::col>() == parallel{ 4, direction::row, grow{ 2, direction::col, iterator{ 1, 2 } } });
+static_assert(
+    find_transform<{ 1, 1 }, { 2, 2 }, direction::col>() == parallel{ 2, direction::row, grow{ 2, direction::col, iterator{ 1, 1 } } });
+static_assert(
+    find_transform<{ 1, 1 }, { 2, 2 }, direction::row>() == parallel{ 2, direction::col, grow{ 2, direction::row, iterator{ 1, 1 } } });
+static_assert(
+    find_transform<{ 1, 2 }, { 4, 4 }, direction::col>() == parallel{ 4, direction::row, grow{ 2, direction::col, iterator{ 1, 2 } } });
 
 // Complex reshaping
-static_assert(find_transform<{ 1, 4 }, { 4, 1 }, direction::col>() == parallel{ 4, direction::row, shrink{ 4, direction::col, iterator{ 1, 4 } } });
-static_assert(find_transform<{ 4, 1 }, { 1, 4 }, direction::row>() == parallel{ 4, direction::col, shrink{ 4, direction::row, iterator{ 4, 1 } } });
-static_assert(find_transform<{ 2, 2 }, { 4, 1 }, direction::col>() == parallel{ 2, direction::row, shrink{ 2, direction::col, iterator{ 2, 2 } } });
+static_assert(
+    find_transform<{ 1, 4 }, { 4, 1 }, direction::col>() == parallel{ 4, direction::row, shrink{ 4, direction::col, iterator{ 1, 4 } } });
+static_assert(
+    find_transform<{ 4, 1 }, { 1, 4 }, direction::row>() == parallel{ 4, direction::col, shrink{ 4, direction::row, iterator{ 4, 1 } } });
+static_assert(
+    find_transform<{ 2, 2 }, { 4, 1 }, direction::col>() == parallel{ 2, direction::row, shrink{ 2, direction::col, iterator{ 2, 2 } } });
 
 // Degenerate cases
 static_assert(find_transform<{ 2, 2 }, { 1, 4 }, direction::col>() == degenerate{});

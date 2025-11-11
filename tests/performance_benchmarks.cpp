@@ -1,8 +1,10 @@
-#include "graph/memory.hpp"
+#include "simd/block_functions.hpp"
 #include <graph/graph_processing.hpp>
-#include <simd/all.hpp>
-
+#include <graph/memory.hpp>
+#include <graph_helpers.hpp>
 #include <meta_iterator.hpp>
+#include <node_syntax.hpp>
+#include <simd/all.hpp>
 #include <util/Macros.h>
 
 THIRD_PARTY_INCLUDES_BEGIN
@@ -19,6 +21,12 @@ using namespace phs;
 // Assembly marker for code generation analysis
 #define ASM_MARKER(name) asm volatile("# " name " start" ::: "memory")
 
+template <auto rows, auto cols, typename inputs_t>
+auto make_visitor(inputs_t const& inputs, size_t row_offset, size_t col_offset)
+{
+    return graph_visitor<rows, cols, inputs_t const&>{ inputs, row_offset, col_offset };
+}
+
 // Simple value iterator for benchmarks
 template <size_t RowStep, size_t ColStep>
 struct value_iterator
@@ -29,7 +37,8 @@ struct value_iterator
     int value;
 
     // Initialize with a starting value
-    value_iterator(int start_value = 0) : value(start_value)
+    value_iterator(int start_value = 0)
+        : value(start_value)
     {
     }
 
@@ -266,7 +275,8 @@ TEST_CASE("Meta-Iterator Performance", "[performance][meta_iterator]")
                 // 1x4 access (if space available)
                 if (i + 4 < BUFFER_SIZE)
                 {
-                    auto block = block_memory<float>::make(input_buffer.data() + i + 1, cv<0>, cv<4>, cv<4>, cv<4>, cv<1>).load_simd<1, 4>(cv<0>, cv<0>);
+                    auto block = block_memory<float>::make(input_buffer.data() + i + 1, cv<0>, cv<4>, cv<4>, cv<4>, cv<1>)
+                                     .load_simd<1, 4>(cv<0>, cv<0>);
 
                     sum += block(0, 0) + block(0, 1) + block(0, 2) + block(0, 3);
                 }
@@ -325,9 +335,11 @@ TEST_CASE("Real-world Simulation Benchmarks", "[performance][simulation]")
 
         for (size_t i = 0; i < AUDIO_BUFFER_SIZE - KERNEL_SIZE; i += 4)
         {
-            auto input_block = block_memory<float>::make(audio_input.data() + i, cv<0>, cv<4>, cv<4>, cv<4>, cv<1>).load_simd<1, 4>(cv<0>, cv<0>);
+            auto input_block =
+                block_memory<float>::make(audio_input.data() + i, cv<0>, cv<4>, cv<4>, cv<4>, cv<1>).load_simd<1, 4>(cv<0>, cv<0>);
 
-            auto kernel_block = block_memory<float>::make(convolution_kernel.data(), cv<0>, cv<4>, cv<4>, cv<4>, cv<1>).load_simd<1, 4>(cv<0>, cv<0>);
+            auto kernel_block =
+                block_memory<float>::make(convolution_kernel.data(), cv<0>, cv<4>, cv<4>, cv<4>, cv<1>).load_simd<1, 4>(cv<0>, cv<0>);
 
             auto result = input_block * kernel_block;
 
@@ -436,5 +448,295 @@ TEST_CASE("Performance Verification Tests", "[performance][verification]")
         CHECK(result3(0, 0) > 0.0f);
         CHECK(result4(0, 0) > 0.0f);
         CHECK(result5(0, 0) > 0.0f);
+    }
+}
+
+// Naive implementation for comparison
+std::array<double, 512> naive_additive_synth(
+    int count, double fundamental, double formant_freq, double formant_width, double formant_amp, double formant_detune)
+{
+    std::array<double, 512> result{};
+
+    const double formant_freq_min = formant_freq - (formant_width / 2.0f);
+    const double formant_freq_max = formant_freq + (formant_width / 2.0f);
+    const double width            = formant_freq_max - formant_freq_min;
+    const double width_sq         = width * width;
+
+    // Polynomial coefficients for formant curve: -4/(w²) * freqs² + 4(a+b)/(w²) * freqs + (-4ab)/(w²)
+    const double coeff_quad   = -4.0f / width_sq;
+    const double coeff_linear = 4.0f * (formant_freq_min + formant_freq_max) / width_sq;
+    const double coeff_const  = -4.0f * formant_freq_min * formant_freq_max / width_sq;
+
+    for (int sample_idx = 0; sample_idx < 512; ++sample_idx)
+    {
+        double sample_sum = 0.0f;
+        const double time = sample_idx / 44100.0f;
+
+        for (int voice = 0; voice < count; ++voice)
+        {
+            // Generate frequency: fundamental * (1 + voice_index)
+            const double freq = fundamental * (1.0f + voice);
+
+            // Calculate formant curve: polynomial evaluation
+            const double formant_curve = coeff_quad * freq * freq + coeff_linear * freq + coeff_const;
+
+            // Apply formant modulation
+            const double amp           = formant_amp * formant_curve;
+            const double detune_amount = formant_detune * formant_curve;
+            const double detuned_freq  = freq + detune_amount;
+
+            // Generate sine wave
+            const double phase      = detuned_freq * time;
+            const double sine_value = math::sin<math::sin_algo::fast>(phase);
+
+            // Add to sum
+            sample_sum += amp * sine_value;
+        }
+
+        result[sample_idx] = sample_sum;
+    }
+
+    return result;
+}
+
+namespace phs::props
+{
+constexpr auto count          = tag_spec{ type_code_v<int>, options{ tag_v<struct count_tag> } };
+constexpr auto fundamental    = tag_spec{ type_code_v<float>, options{ tag_v<struct fundamental_tag> } };
+constexpr auto formant_freq   = tag_spec{ type_code_v<float>, options{ tag_v<struct formant_freq_tag> } };
+constexpr auto formant_width  = tag_spec{ type_code_v<float>, options{ tag_v<struct formant_width_tag> } };
+constexpr auto formant_amp    = tag_spec{ type_code_v<float>, options{ tag_v<struct formant_amp_tag> } };
+constexpr auto formant_detune = tag_spec{ type_code_v<float>, options{ tag_v<struct formant_detune_tag> } };
+}; // namespace phs::props
+
+struct tables
+{
+    static const std::array<double, 512> sine_table;
+    static const std::array<double, 44100 * 2> big_table;
+};
+
+const std::array<double, 512> tables::sine_table = []()
+{
+    std::array<double, 512> result{};
+    for (size_t i = 0; i < result.size(); ++i)
+    {
+        result[i] = math::sin<math::sin_algo::poly>((static_cast<double>(i) / 1024.0) * 2.0 * math::pi);
+    }
+    return result;
+}();
+
+const std::array<double, 44100 * 2> tables::big_table = []()
+{
+    std::array<double, 44100 * 2> result{};
+    for (size_t i = 0; i < result.size(); ++i)
+    {
+        result[i] = math::sin<math::sin_algo::poly>((static_cast<double>(i) / 1024.0) * 2.0 * math::pi);
+    }
+    return result;
+}();
+
+TEST_CASE("Subgraph performance")
+{
+    namespace n = nodes;
+
+    using inputs_t =
+        properties<props::count, props::fundamental, props::formant_freq, props::formant_width, props::formant_amp, props::formant_detune>;
+
+    constexpr auto partial_graph = [](auto use_sine_approx = cv<false>)
+    {
+        constexpr auto fundamental    = n::input<0>();
+        constexpr auto formant_freq   = n::input<1>();
+        constexpr auto formant_width  = n::input<2>();
+        constexpr auto formant_amp    = n::input<3>();
+        constexpr auto formant_detune = n::input<4>();
+
+        auto cursor = n::cursor();
+
+        constexpr auto rows       = n::property(cursor, props::rows);
+        constexpr auto cols       = n::property(cursor, props::cols);
+        constexpr auto row_offset = n::property(cursor, props::row_offset);
+        constexpr auto col_offset = n::property(cursor, props::col_offset);
+        constexpr auto row_steps  = n::steps<double, axis::row>(row_offset, n::constant<1>(), rows);
+        constexpr auto col_steps  = n::steps<double, axis::col>(col_offset, n::constant<1>(), cols);
+
+        constexpr auto freqs = fundamental * (n::constant<1>() + row_steps);
+
+        constexpr auto formant_freq_min = formant_freq - (formant_width / n::constant<2.0>());
+        constexpr auto formant_freq_max = formant_freq + (formant_width / n::constant<2.0>());
+
+        // constexpr auto in_range      = n::in_range(freqs, formant_freq_min, formant_freq_max);
+        constexpr auto width         = formant_freq_max - formant_freq_min;
+        constexpr auto formant_curve = n::polynomial(
+            freqs, n::n(cv<-4>) / (width * width), n::n(cv<4>) * (formant_freq_min + formant_freq_max) / (width * width),
+            (n::n(cv<-4>) * formant_freq_min) * formant_freq_max / (width * width));
+        constexpr auto amps          = formant_amp * formant_curve;
+        constexpr auto detune        = formant_detune * formant_curve;
+        constexpr auto detuned_freqs = freqs + detune;
+
+        if constexpr (use_sine_approx)
+        {
+            constexpr auto phase = n::broadcast_mul(detuned_freqs, col_steps) / n::n(cv<44100.0>);
+            constexpr auto sig   = n::sin<math::sin_algo::fast>(n::pi() * phase);
+            return sig;
+        }
+        else
+        {
+            constexpr auto phase     = n::broadcast_mul(detuned_freqs, col_steps + n::n(cv<10000.0>)) / n::n(cv<44100.0>);
+            constexpr auto int_phase = n::cast<size_t>(phase);
+
+            constexpr auto sig = make_node(
+                [](auto phase_val)
+                {
+                    return simd::for_each(
+                        [&](auto index)
+                        {
+                            return tables::big_table[index % tables::big_table.size()];
+                        },
+                        unwrap_value(phase_val));
+                },
+                int_phase);
+            return sig;
+        }
+    };
+
+    SECTION("2x2 processing")
+    {
+        auto inputs = inputs_t::make(
+            cv<128>, // count
+            cv<90.0>, // fundamental
+            cv<560.0>, // formant_freq
+            cv<150.0>, // formant_width
+            cv<1.0>, // formant_amp
+            cv<5.0> // formant_detune
+        );
+
+        auto run_test = [&](auto rows, auto cols, auto sub_rows, auto sub_cols)
+        {
+            constexpr auto count = n::input(props::count);
+            constexpr auto sum   = n::subgraph_sum<sub_rows, sub_cols, double>(count, n::cursor(), partial_graph(cv<false>))(
+                n::input(props::fundamental), n::input(props::formant_freq), n::input(props::formant_width), n::input(props::formant_amp),
+                n::input(props::formant_detune));
+
+            constexpr auto graph = digraph::make_graph(sum);
+
+            constexpr auto samples = 1024;
+            std::array<double, samples> result_buffer{};
+            for (auto i = 0; i < samples; i += cols)
+            {
+                auto result    = visit_fold(make_visitor<rows, cols>(inputs, 0, i), graph);
+                auto res_block = unwrap_value(result);
+                for (size_t j = 0; j < cols; ++j)
+                {
+                    result_buffer[i + j] = res_block(0, j);
+                }
+            }
+            return result_buffer;
+        };
+
+        BENCHMARK("1x1 graph, 1x1 subgraph")
+        {
+            return run_test(cv<1>, cv<1>, cv<1>, cv<1>);
+        };
+
+        BENCHMARK("1x2 graph, 1x2 subgraph")
+        {
+            return run_test(cv<1>, cv<4>, cv<1>, cv<4>);
+        };
+
+        BENCHMARK("1x4 graph, 1x4 subgraph")
+        {
+            return run_test(cv<1>, cv<4>, cv<1>, cv<4>);
+        };
+
+        BENCHMARK("1x4 graph, 4x4 subgraph")
+        {
+            return run_test(cv<4>, cv<4>, cv<16>, cv<4>);
+        };
+
+        BENCHMARK("1x4 graph, 4x1 subgraph")
+        {
+            return run_test(cv<1>, cv<4>, cv<4>, cv<1>);
+        };
+
+        BENCHMARK("1x4 graph, 8x1 subgraph")
+        {
+            return run_test(cv<1>, cv<4>, cv<8>, cv<1>);
+        };
+
+        BENCHMARK("1x4 graph, 16x1 subgraph")
+        {
+            return run_test(cv<1>, cv<4>, cv<16>, cv<1>);
+        };
+
+        BENCHMARK("1x4 graph, 32x1 subgraph")
+        {
+            return run_test(cv<1>, cv<4>, cv<32>, cv<1>);
+        };
+
+        BENCHMARK("1x2 graph, 2x2 subgraph")
+        {
+            return run_test(cv<1>, cv<2>, cv<2>, cv<2>);
+        };
+
+        BENCHMARK("1x2 graph, 8x2 subgraph")
+        {
+            return run_test(cv<1>, cv<2>, cv<8>, cv<2>);
+        };
+
+        BENCHMARK("1x2 graph, 16x2 subgraph")
+        {
+            return run_test(cv<1>, cv<2>, cv<16>, cv<2>);
+        };
+
+        BENCHMARK("1x2 graph, 32x2 subgraph")
+        {
+            return run_test(cv<1>, cv<2>, cv<32>, cv<2>);
+        };
+
+        BENCHMARK("1x4 graph, 1x1 subgraph")
+        {
+            return run_test(cv<1>, cv<4>, cv<1>, cv<1>);
+        };
+
+        BENCHMARK("1x8 graph, 1x8 subgraph")
+        {
+            return run_test(cv<1>, cv<8>, cv<1>, cv<16>);
+        };
+
+        BENCHMARK("1x16 graph, 1x16 subgraph")
+        {
+            return run_test(cv<1>, cv<16>, cv<1>, cv<16>);
+        };
+    }
+
+    SECTION("Compare to naive implementation")
+    {
+        // Same parameters as the graph test
+        const int count            = 128;
+        const float fundamental    = 90.0f;
+        const float formant_freq   = 560.0f;
+        const float formant_width  = 150.0f;
+        const float formant_amp    = 1.0f;
+        const float formant_detune = 5.0f;
+
+        auto naive_result = naive_additive_synth(count, fundamental, formant_freq, formant_width, formant_amp, formant_detune);
+
+        // Benchmark the naive version
+        BENCHMARK("Naive additive synth")
+        {
+            return naive_additive_synth(count, fundamental, formant_freq, formant_width, formant_amp, formant_detune);
+        };
+
+        // Basic sanity check
+        bool has_non_zero = false;
+        for (auto sample : naive_result)
+        {
+            if (std::abs(sample) > 1e-6f)
+            {
+                has_non_zero = true;
+                break;
+            }
+        }
+        CHECK(has_non_zero);
     }
 }

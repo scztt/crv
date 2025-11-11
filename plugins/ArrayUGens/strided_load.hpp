@@ -1,7 +1,7 @@
 #pragma once
 
-#include "simd/vector.hpp"
 #include <basic_types.hpp>
+#include <simd/vector.hpp>
 
 // Platform-specific SIMD intrinsics
 #ifdef __ARM_NEON

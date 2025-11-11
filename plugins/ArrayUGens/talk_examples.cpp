@@ -41,8 +41,11 @@ constexpr auto lookup(type_code<float> foo)
 static_assert(lookup(type_code<int>{}) == 42);
 static_assert(lookup(type_code<float>{}) == 43);
 
-int main()
+template <typename T>
+int asdf(T tuple)
 {
+    auto foo         = std::tuple{ 1, 2.0, "asdf" };
+    auto [... elems] = foo;
     // auto result = test().value(cv<value_holder<10>{}>);
     // static_assert(is_cv_any<decltype(result)>);
     // std::cout << result;

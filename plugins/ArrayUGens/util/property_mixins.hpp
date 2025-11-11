@@ -1,43 +1,43 @@
 #pragma once
 
-#include "mixin.hpp"
+#include <mixin.hpp>
 
 namespace phs
 {
 
 template <typename derived_t>
-struct row_getter : base_mixin<derived_t>
+struct row_getter
 {
-constexpr auto rows() const -> decltype(auto)
+    constexpr auto rows(this derived_t const& derived) -> decltype(auto)
     {
-        return this->derived().get();
+        return derived.get();
     }
 };
 
 template <typename derived_t>
-struct col_getter : base_mixin<derived_t>
+struct col_getter
 {
-constexpr auto cols() const -> decltype(auto)
+    constexpr auto cols(this derived_t const& derived) -> decltype(auto)
     {
-        return this->derived().get();
+        return derived.get();
     }
 };
 
 template <typename derived_t>
-struct row_offset_getter : base_mixin<derived_t>
+struct row_offset_getter
 {
-constexpr auto row_offset() const -> decltype(auto)
+    constexpr auto row_offset(this derived_t const& derived) -> decltype(auto)
     {
-        return this->derived().get();
+        return derived.get();
     }
 };
 
 template <typename derived_t>
-struct col_offset_getter : base_mixin<derived_t>
+struct col_offset_getter
 {
-constexpr auto col_offset() const -> decltype(auto)
+    constexpr auto col_offset(this derived_t const& derived) -> decltype(auto)
     {
-        return this->derived().get();
+        return derived.get();
     }
 };
 

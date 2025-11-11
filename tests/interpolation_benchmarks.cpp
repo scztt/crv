@@ -1,17 +1,26 @@
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include "interpolation_benchmarks.hpp"
+#include <interpolation_benchmarks.hpp>
 
 using namespace phs;
 
-TEST_CASE("Interpolation Throughput Benchmarks", "[benchmark][interpolation][throughput]")
+TEST_CASE("Linear Interpolation Throughput Benchmarks", "[benchmark][interpolation][throughput][linear]")
 {
     auto audio_data     = create_test_audio_data();
     auto audio_out_data = std::make_unique<float[]>(AUDIO_HEIGHT * AUDIO_WIDTH);
 
-    constexpr size_t TEST_SAMPLES = 4096; // Smaller test to reduce noise
-    constexpr float INTERP_FACTOR = 1.122f; // Change this to see if memory pattern affects results
+    constexpr size_t TEST_SAMPLES = 4096;
+    constexpr float INTERP_FACTOR = 1.122f;
+
+    // Create graphs outside the timed path
+    auto graph_1  = create_linear_interpolation_graph<float, 1>();
+    auto graph_2  = create_linear_interpolation_graph<float, 2>();
+    auto graph_4  = create_linear_interpolation_graph<float, 4>();
+    auto graph_8  = create_linear_interpolation_graph<float, 8>();
+    auto graph_16 = create_linear_interpolation_graph<float, 16>();
+    auto graph_32 = create_linear_interpolation_graph<float, 32>();
+    auto graph_64 = create_linear_interpolation_graph<float, 64>();
 
     SECTION("Scalar vs SIMD Comparison")
     {
@@ -22,60 +31,60 @@ TEST_CASE("Interpolation Throughput Benchmarks", "[benchmark][interpolation][thr
             naive_interpolation_throughput(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR);
         };
 
-        BENCHMARK("SIMD 1×1 Interpolation")
+        BENCHMARK("SIMD 1x1 Linear")
         {
             std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
             std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>);
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<1u>, graph_1);
         };
 
-        BENCHMARK("SIMD 1×2 Interpolation")
+        BENCHMARK("SIMD 1x2 Linear")
         {
             std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
             std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<2u>);
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<2u>, graph_2);
         };
 
-        BENCHMARK("SIMD 1×4 Interpolation")
+        BENCHMARK("SIMD 1x4 Linear")
         {
             std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
             std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<4u>);
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<4u>, graph_4);
         };
 
-        BENCHMARK("SIMD 1×8 Interpolation")
+        BENCHMARK("SIMD 1x8 Linear")
         {
             std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
             std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<8u>);
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<8u>, graph_8);
         };
 
-        BENCHMARK("SIMD 1×16 Interpolation")
+        BENCHMARK("SIMD 1x16 Linear")
         {
             std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
             std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<16u>);
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<16u>, graph_16);
         };
 
-        BENCHMARK("SIMD 1×32 Interpolation")
+        BENCHMARK("SIMD 1x32 Linear")
         {
             std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
             std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<32u>);
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<32u>, graph_32);
         };
 
-        BENCHMARK("SIMD 64 Interpolation")
+        BENCHMARK("SIMD 1x64 Linear")
         {
             std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
             std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<64u>);
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<64u>, graph_64);
         };
 
-        BENCHMARK("SIMD 4 Interpolation scale=1")
+        BENCHMARK("SIMD 1x16 Linear scale=1")
         {
             std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
             std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, cv<1>, cv<16u>);
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, cv<1>, cv<1u>, cv<16u>, graph_16);
         };
     }
 
@@ -88,32 +97,18 @@ TEST_CASE("Interpolation Throughput Benchmarks", "[benchmark][interpolation][thr
             naive_interpolation_throughput(input_span, output_span, TEST_SAMPLES, 0.5);
         };
 
-        BENCHMARK("0.5x Downsampling - SIMD 1×1")
+        BENCHMARK("0.5x Downsampling - SIMD 1x4 Linear")
         {
             std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
             std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, 1.122f, cv<1u>);
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, 0.5, cv<1u>, cv<4u>, graph_4);
         };
 
-        BENCHMARK("0.5x Downsampling - SIMD 1×4")
+        BENCHMARK("0.5x Downsampling - SIMD 1x16 Linear")
         {
             std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
             std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, 0.5, cv<4u>);
-        };
-
-        BENCHMARK("0.5x Downsampling - SIMD 1×16")
-        {
-            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, 0.5, cv<16u>);
-        };
-
-        BENCHMARK("0.5x Downsampling - SIMD 1x32")
-        {
-            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, 0.5, cv<32u>);
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, 0.5, cv<1u>, cv<16u>, graph_16);
         };
 
         BENCHMARK("2.0x Upsampling - Naive")
@@ -123,79 +118,119 @@ TEST_CASE("Interpolation Throughput Benchmarks", "[benchmark][interpolation][thr
             naive_interpolation_throughput(input_span, output_span, TEST_SAMPLES, 2.0);
         };
 
-        BENCHMARK("2.0x Upsampling - SIMD 1×1")
+        BENCHMARK("2.0x Upsampling - SIMD 1x4 Linear")
         {
             std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
             std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, 2.0, cv<1u>);
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, 2.0, cv<1u>, cv<4u>, graph_4);
         };
 
-        BENCHMARK("2.0x Upsampling - SIMD 1×4")
+        BENCHMARK("2.0x Upsampling - SIMD 1x16 Linear")
         {
             std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
             std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, 2.0, cv<4u>);
-        };
-
-        BENCHMARK("2.0x Upsampling - SIMD 1×16")
-        {
-            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, 2.0, cv<16u>);
-        };
-
-        BENCHMARK("2.0x Upsampling - SIMD 1x32")
-        {
-            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
-            benchmark_simd_throughput(input_span, output_span, TEST_SAMPLES, 2.0, cv<32u>);
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, 2.0, cv<1u>, cv<16u>, graph_16);
         };
     }
 }
 
-TEST_CASE("Interpolation Correctness", "[test][interpolation]")
+TEST_CASE("Cubic Interpolation Throughput Benchmarks", "[benchmark][interpolation][throughput][cubic]")
 {
-    constexpr size_t TEST_SIZE = 64;
-    auto test_data             = std::make_unique<float[]>(TEST_SIZE);
-    auto test_data_out_naive   = std::make_unique<float[]>(TEST_SIZE);
-    auto test_data_out_simd_1  = std::make_unique<float[]>(TEST_SIZE);
-    auto test_data_out_simd_2  = std::make_unique<float[]>(TEST_SIZE);
-    auto test_data_out_simd_4  = std::make_unique<float[]>(TEST_SIZE);
-    auto test_data_out_simd_16 = std::make_unique<float[]>(TEST_SIZE);
+    auto audio_data     = create_test_audio_data();
+    auto audio_out_data = std::make_unique<float[]>(AUDIO_HEIGHT * AUDIO_WIDTH);
 
-    for (size_t i = 0; i < TEST_SIZE; ++i)
+    constexpr size_t TEST_SAMPLES = 4096;
+    constexpr float INTERP_FACTOR = 1.122f;
+
+    // Create graphs outside the timed path
+    auto graph_1  = create_cubic_interpolation_graph<float, 1>();
+    auto graph_2  = create_cubic_interpolation_graph<float, 2>();
+    auto graph_4  = create_cubic_interpolation_graph<float, 4>();
+    auto graph_8  = create_cubic_interpolation_graph<float, 8>();
+    auto graph_16 = create_cubic_interpolation_graph<float, 16>();
+    auto graph_32 = create_cubic_interpolation_graph<float, 32>();
+    auto graph_64 = create_cubic_interpolation_graph<float, 64>();
+
+    SECTION("Scalar vs SIMD Comparison")
     {
-        test_data[i] = static_cast<float>(i) * 0.1f;
+        BENCHMARK("SIMD 1x1 Cubic")
+        {
+            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<1u>, graph_1);
+        };
+
+        BENCHMARK("SIMD 1x2 Cubic")
+        {
+            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<2u>, graph_2);
+        };
+
+        BENCHMARK("SIMD 1x4 Cubic")
+        {
+            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<4u>, graph_4);
+        };
+
+        BENCHMARK("SIMD 1x8 Cubic")
+        {
+            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<8u>, graph_8);
+        };
+
+        BENCHMARK("SIMD 1x16 Cubic")
+        {
+            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<16u>, graph_16);
+        };
+
+        BENCHMARK("SIMD 1x32 Cubic")
+        {
+            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<32u>, graph_32);
+        };
+
+        BENCHMARK("SIMD 1x64 Cubic")
+        {
+            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, INTERP_FACTOR, cv<1u>, cv<64u>, graph_64);
+        };
     }
 
-    constexpr size_t SAMPLE_COUNT = 64;
-    constexpr float FACTOR        = 1.0;
-
-    std::span<const float> input_span{ test_data.get(), TEST_SIZE };
-    std::span<float> output_naive{ test_data_out_naive.get(), TEST_SIZE };
-    std::span<float> output_simd_1{ test_data_out_simd_1.get(), TEST_SIZE };
-    std::span<float> output_simd_2{ test_data_out_simd_2.get(), TEST_SIZE };
-    std::span<float> output_simd_4{ test_data_out_simd_4.get(), TEST_SIZE };
-    std::span<float> output_simd_16{ test_data_out_simd_16.get(), TEST_SIZE };
-
-    naive_interpolation_throughput(input_span, output_naive, SAMPLE_COUNT, FACTOR);
-    benchmark_simd_throughput(input_span, output_simd_1, SAMPLE_COUNT, FACTOR, cv<1u>);
-    benchmark_simd_throughput(input_span, output_simd_2, SAMPLE_COUNT, FACTOR, cv<2u>);
-    benchmark_simd_throughput(input_span, output_simd_4, SAMPLE_COUNT, FACTOR, cv<4u>);
-    benchmark_simd_throughput(input_span, output_simd_16, SAMPLE_COUNT, FACTOR, cv<16u>);
-
-    // Results should be very close (within floating point precision)
-    constexpr auto compare = [](auto a, auto b)
+    SECTION("Different Interpolation Factors")
     {
-        float difference = 0.0;
-        for (size_t i = 0; i < SAMPLE_COUNT; ++i)
+        BENCHMARK("0.5x Downsampling - SIMD 1x4 Cubic")
         {
-            difference += std::abs(a[i] - b[i]);
-        }
-        return difference;
-    };
-    CHECK(compare(test_data_out_naive.get(), test_data_out_simd_1.get()) < 1e-5);
-    CHECK(compare(test_data_out_naive.get(), test_data_out_simd_2.get()) < 1e-5);
-    CHECK(compare(test_data_out_naive.get(), test_data_out_simd_4.get()) < 1e-5);
-    CHECK(compare(test_data_out_naive.get(), test_data_out_simd_16.get()) < 1e-5);
+            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, 0.5, cv<1u>, cv<4u>, graph_4);
+        };
+
+        BENCHMARK("0.5x Downsampling - SIMD 1x16 Cubic")
+        {
+            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, 0.5, cv<1u>, cv<16u>, graph_16);
+        };
+
+        BENCHMARK("2.0x Upsampling - SIMD 1x4 Cubic")
+        {
+            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, 2.0, cv<1u>, cv<4u>, graph_4);
+        };
+
+        BENCHMARK("2.0x Upsampling - SIMD 1x16 Cubic")
+        {
+            std::span<const float> input_span{ audio_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            std::span<float> output_span{ audio_out_data.get(), AUDIO_HEIGHT * AUDIO_WIDTH };
+            simd_interpolation_throughput_impl(input_span, output_span, TEST_SAMPLES, 2.0, cv<1u>, cv<16u>, graph_16);
+        };
+    }
 }

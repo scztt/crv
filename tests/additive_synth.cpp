@@ -1,6 +1,6 @@
-#include "util/property_definitions.hpp"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <util/property_definitions.hpp>
 
 #include <basic_types.hpp>
 #include <compile_time_values.hpp>
@@ -103,7 +103,7 @@ auto make_freq_bands()
 
     // Row index represents partial number (1-based)
     auto cursor      = n::cursor();
-    auto partial_num = n::property(cursor, props::row_offset) + n::constant<1.0>();
+    auto partial_num = n::steps<float, axis::rows>(cv<1.0>, cv<1.0>, cv<partials>);
     auto fundamental = n::input(inputs::fundamental);
     return fundamental * partial_num;
 }

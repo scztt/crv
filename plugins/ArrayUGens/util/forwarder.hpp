@@ -9,7 +9,8 @@ class forwarder
     std::tuple<Args&&...> args_; // Store forwarding references
 
 public:
-    explicit forwarder(Args&&... args) : args_(std::forward<Args>(args)...)
+    explicit forwarder(Args&&... args)
+        : args_(std::forward<Args>(args)...)
     {
     }
 

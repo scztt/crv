@@ -225,12 +225,11 @@ TEST_CASE("visit_graph with matching graph structures", "[digraph][visitor]")
     constexpr auto B2 = make_node(cv<20>, A2);
     constexpr auto C2 = make_node(cv<30>, B2);
 
-    constexpr auto graph1 = make_graph(C1);
-    constexpr auto graph2 = make_graph(C2);
-    (void)graph1; // Used in commented test below
+    [[maybe_unused]] constexpr auto graph1 = make_graph(C1);
+    [[maybe_unused]] constexpr auto graph2 = make_graph(C2);
 
     // Visitor that multiplies corresponding nodes
-    auto multiply_visitor = [](auto... values)
+    [[maybe_unused]] auto multiply_visitor = [](auto... values)
     {
         return (values * ...);
     };

@@ -37,7 +37,8 @@ struct polynomial
     }
 
     template <typename... args_t>
-    constexpr polynomial(auto, args_t&&... args) : coefficients{ std::forward<args_t>(args)... }
+    constexpr polynomial(auto, args_t&&... args)
+        : coefficients{ std::forward<args_t>(args)... }
     {
     }
 
@@ -137,8 +138,7 @@ struct polynomial
                 {
                     return a == b;
                 },
-                self.coefficients,
-                other.coefficients));
+                self.coefficients, other.coefficients));
     }
 
     // Coefficient access

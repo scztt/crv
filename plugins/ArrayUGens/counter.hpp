@@ -28,7 +28,7 @@ struct counter
     }
 };
 
-template <typename T, auto Id = int{}>
+template <typename T, u64 Id = 0>
 consteval auto unique_id() -> u64
 {
     if constexpr (counter<Id>::exists(Id))

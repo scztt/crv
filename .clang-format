@@ -16,13 +16,13 @@ AllowShortFunctionsOnASingleLine: None # changed
 AlignOperands: true
 Standard: Cpp11
 AlignTrailingComments: false
-ConstructorInitializerAllOnOneLineOrOnePerLine: false
-ColumnLimit: 300
-BinPackParameters: false # changed
-BinPackArguments: false # changed
-AllowAllParametersOfDeclarationOnNextLine: false
-AllowAllArgumentsOnNextLine: false
-AlwaysBreakTemplateDeclarations: true
+ConstructorInitializerAllOnOneLineOrOnePerLine: true
+ColumnLimit: 140
+BinPackParameters: true
+BinPackArguments: true
+AllowAllParametersOfDeclarationOnNextLine: true
+AllowAllArgumentsOnNextLine: true
+AlwaysBreakTemplateDeclarations: Yes
 AlignConsecutiveAssignments: true
 PenaltyReturnTypeOnItsOwnLine: 50000
 CommentPragmas: "^ >"
@@ -36,3 +36,10 @@ BreakBeforeBinaryOperators: NonAssignment # added (optional)
 BreakConstructorInitializers: BeforeColon
 AlwaysBreakAfterDefinitionReturnType: None
 AlwaysBreakAfterReturnType: None
+# Inheritance formatting
+BreakInheritanceList: BeforeColon
+ConstructorInitializerIndentWidth: 4
+PackConstructorInitializers: Never
+AlwaysBreakBeforeMultilineStrings: true
+# Force shorter lines to encourage breaks
+PenaltyExcessCharacter: 1000000

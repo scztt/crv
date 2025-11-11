@@ -19,7 +19,9 @@ struct SIMDVectorMatcher : Catch::Matchers::MatcherBase<simd::vector<T, Size>>
     simd::vector<T, Size> expected;
     T tolerance;
 
-    SIMDVectorMatcher(const simd::vector<T, Size>& exp, T tol = T(1e-6)) : expected(exp), tolerance(tol)
+    SIMDVectorMatcher(const simd::vector<T, Size>& exp, T tol = T(1e-6))
+        : expected(exp),
+          tolerance(tol)
     {
     }
 

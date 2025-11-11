@@ -1,8 +1,8 @@
 #pragma once
 
-#include "basic_types.hpp"
-#include "node_syntax.hpp"
+#include <basic_types.hpp>
 #include <graph/digraph.hpp>
+#include <node_syntax.hpp>
 
 namespace phs
 {
@@ -12,7 +12,7 @@ struct apply_options
 {
     template <typename T>
         requires(digraph::is_node_with_options<T>)
-    auto operator()(T value, auto... inputs) const
+    auto operator()(T value, auto...) const
     {
         return value.template make<options>();
     }

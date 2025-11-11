@@ -1,8 +1,8 @@
-#include "graph/memory.hpp"
 #include <basic_types.hpp>
 #include <compile_time_values.hpp>
 #include <graph/digraph.hpp>
 #include <graph/graph_processing.hpp>
+#include <graph/memory.hpp>
 #include <graph_helpers.hpp>
 #include <interpolation.hpp>
 #include <math.hpp>

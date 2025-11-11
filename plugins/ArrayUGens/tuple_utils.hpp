@@ -16,8 +16,10 @@ constexpr auto apply_filtered_impl(const tuple_t&, const std::array<std::size_t,
 }
 
 // Recursive case - check if current index matches any in our array
-template <std::size_t tuple_index = 0, size_t index = 0, typename tuple_t, typename F, typename TF, std::size_t indices_count, typename... args_t>
-constexpr auto apply_filtered_impl(const tuple_t& t, const std::array<std::size_t, indices_count>& indices, F&& f, TF&& then_f, args_t&&... args)
+template <
+    std::size_t tuple_index = 0, size_t index = 0, typename tuple_t, typename F, typename TF, std::size_t indices_count, typename... args_t>
+constexpr auto apply_filtered_impl(
+    const tuple_t& t, const std::array<std::size_t, indices_count>& indices, F&& f, TF&& then_f, args_t&&... args)
 {
     if constexpr (index >= indices_count)
     {
@@ -35,7 +37,8 @@ constexpr auto apply_filtered_impl(const tuple_t& t, const std::array<std::size_
     {
         if (tuple_index == indices[index])
         {
-            return apply_filtered_impl<0, index + 1>(t, indices, std::forward<F>(f), std::forward<TF>(then_f), std::forward<args_t>(args)..., std::get<tuple_index>(t));
+            return apply_filtered_impl<0, index + 1>(
+                t, indices, std::forward<F>(f), std::forward<TF>(then_f), std::forward<args_t>(args)..., std::get<tuple_index>(t));
         }
         else
         {
@@ -48,7 +51,8 @@ constexpr auto apply_filtered_impl(const tuple_t& t, const std::array<std::size_
             else
             {
                 // Continue to next tuple index
-                return apply_filtered_impl<tuple_index + 1, index>(t, indices, std::forward<F>(f), std::forward<TF>(then_f), std::forward<args_t>(args)...);
+                return apply_filtered_impl<tuple_index + 1, index>(
+                    t, indices, std::forward<F>(f), std::forward<TF>(then_f), std::forward<args_t>(args)...);
             }
         }
     }

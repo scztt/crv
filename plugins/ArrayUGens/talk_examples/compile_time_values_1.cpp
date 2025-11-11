@@ -1,4 +1,5 @@
 #include <compile_time_values.hpp>
+#include <compile_time_values_impl.hpp>
 
 using namespace phs;
 
@@ -27,7 +28,7 @@ constexpr auto apply_with_func(args_t&&... args)
 {
     using result_type = std::remove_cvref_t<decltype(typed_invoke<unwrapped_type<args_t>...>::call(func, unwrap_value(args)...))>;
 
-    if constexpr (CAN_MATERIALIZE_CALL(func, unwrap_value(args)...))
+    if constexpr (RESULT_IS_CONSTEXPR(func, unwrap_value(args)...))
     {
         // All arguments are constant - evaluate at compile time
         constexpr auto result = typed_invoke<unwrapped_type<args_t>...>::call(func, unwrap_value(args)...);
@@ -148,19 +149,14 @@ struct property
 template <typename derived_t>
 struct size_accessor_mixin
 {
-    auto derived()
+    auto rows(this derived_t const& derived)
     {
-        return static_cast<derived_t const&>(*this);
+        return derived[props::rows];
     }
 
-    auto rows() const
+    auto cols(this derived_t const& derived)
     {
-        return this->derived()[props::rows];
-    }
-
-    auto cols() const
-    {
-        return this->derived()[props::rows];
+        return derived[props::rows];
     }
 };
 
@@ -268,18 +264,22 @@ constexpr auto make_node(auto value, auto... inputs)
 {
     const auto node_id = cv_hash_fold(make_instance_id(value), make_instance_id(inputs)...);
 
-    const auto node = node{ value, make_instance_id(inputs)... };
+    const auto created_node = node{ value, make_instance_id(inputs)... };
 
-    if constexpr (is_cv_any<decltype(node.id)> || VALID_AS_TEMPLATE_ARGUMENT(node.id))
-    {
-        constexpr auto writer_instance = writer<unwrap_value(node.id), decltype(node)>{};
-        (void)writer_instance;
-        return node;
-    }
-    else
-    {
-        return node; // NO LONGER CONSTEXPR!
-    }
+    constexpr auto writer_instance = writer<created_node.id, decltype(created_node)>{};
+
+    return created_node;
+
+    // if constexpr (is_cv_any<decltype(node.id)> || VALID_AS_TEMPLATE_ARGUMENT(node.id))
+    // {
+    //     constexpr auto writer_instance = writer<unwrap_value(node.id), decltype(node)>{};
+    //     (void)writer_instance;
+    //     return node;
+    // }
+    // else
+    // {
+    //     return node; // NO LONGER CONSTEXPR!
+    // }
 }
 
 template <auto id>
@@ -327,3 +327,43 @@ constexpr auto C = make_node(mul_op, A, cv<10>);
 constexpr auto D = make_node(divide_op, B, C);
 
 constexpr auto graph = make_graph(D);
+
+// #1 Describe the output
+template <is_tag_spec auto spec_v>
+struct feed_output
+{
+    static constexpr auto spec = spec;
+};
+
+// #2 integrate into our graph
+using inputs_t  = properties<props::freq, props::decay, props::feed>;
+using outputs_t = properties<props::signal, props::feed>;
+
+namespace n = node;
+
+auto delay_time = cv<1.0> / n::input(props::freq);
+auto t60_decay  = n::pow(cv<10>, cv<-3>* delay_time / n::input(props::decay));
+auto feedback   = (n::input(props::feed) * t60_decay) >> n::one_pole(_in) >> n::delay(_in, delay_time);
+
+auto impulse = nodes::impulse(nodes::input(props::freq));
+auto signal  = impulse + feedback_in;
+
+auto output = outputs_t::make{ signal, signal };
+auto graph  = make_graph(output);
+
+// #3 process the graph
+auto inputs          = inputs_t::make(freq, previous_state[props::feed]);
+auto [result, state] = visit_fold_stateful(visitor, graph, previous_state);
+
+template <typename T, size_t rows_v, size_t cols_v, axis axis_v>
+struct block
+{
+    simd::vector<T, rows_v * cols_v> data;
+};
+
+template <typename derived_t>
+struct block_memory
+{
+    template <size_t result_rows, size_t result_cols, axis result_axis = axis::col>
+    constexpr auto load_block(T* ptr, auto row_offset, auto col_offset) const -> simd::block<T, result_rows, result_cols, result_axis>;
+};

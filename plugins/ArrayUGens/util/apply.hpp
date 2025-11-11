@@ -4,7 +4,6 @@
 #include <compile_time_values.hpp>
 #include <simd/block.hpp>
 #include <simd/vector.hpp>
-#include <util/apply_values.hpp>
 
 namespace phs::apply
 {
@@ -12,15 +11,15 @@ namespace phs::apply
 namespace detail
 {
 
-template <typename t>
+template <typename _t>
 constexpr auto vector_cast = [](auto vec)
 {
     constexpr auto size = simd::vector_size_v<std::remove_cvref_t<decltype(vec)>>;
 
-    using target_t = simd::vector<t, size>;
+    using target_t = simd::vector<_t, size>;
     return [&]<size_t... Is>(std::index_sequence<Is...>)
     {
-        return target_t{ static_cast<t>(vec[Is])... };
+        return target_t{ static_cast<_t>(vec[Is])... };
     }(std::make_index_sequence<size>{});
 };
 
@@ -29,17 +28,24 @@ constexpr auto at = [](auto const& item, auto index)
     return item[index];
 };
 
-template <typename t>
+template <typename _t>
 constexpr auto cast = [](auto value)
 {
-    return static_cast<t>(value);
+    if constexpr (simd::is_block<std::remove_cvref_t<decltype(value)>>)
+    {
+        return block_cast<_t>(value);
+    }
+    else
+    {
+        return static_cast<_t>(value);
+    }
 };
 
-template <typename... ts>
-constexpr bool all_integral = (std::is_integral_v<std::remove_cvref_t<ts>> && ...);
+template <typename... _ts>
+constexpr bool all_integral = (std::is_integral_v<std::remove_cvref_t<_ts>> && ...);
 
-template <typename... ts>
-constexpr bool all_float = (std::is_floating_point_v<std::remove_cvref_t<ts>> && ...);
+template <typename... _ts>
+constexpr bool all_float = (std::is_floating_point_v<std::remove_cvref_t<_ts>> && ...);
 
 constexpr auto vector_equals = [](auto const& a, auto const& b)
 {
@@ -91,6 +97,11 @@ constexpr auto block_apply = [](func_t func, type block)
             ...);
     }(std::make_index_sequence<rows>{});
 };
+
+constexpr auto in_range(auto value, auto min_value, auto max_value)
+{
+    return (value >= min_value) && (value <= max_value);
+}
 
 } // namespace detail
 

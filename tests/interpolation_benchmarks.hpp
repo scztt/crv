@@ -14,10 +14,6 @@
 #include <util/Macros.h>
 #include <util/transformations.hpp>
 
-THIRD_PARTY_INCLUDES_BEGIN
-#include <kfr/kfr.h>
-THIRD_PARTY_INCLUDES_END
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -33,7 +29,7 @@ namespace n = nodes;
 template <typename inputs_t>
 auto run_graph(inputs_t const& inputs, auto const& graph, is_cv_any auto rows, is_cv_any auto cols)
 {
-    auto visitor = graph_visitor<1, 4, inputs_t const&>{ inputs };
+    auto visitor = graph_visitor<1, 4, inputs_t const&>{ inputs, 0, 0 };
     return visit_fold(visitor, with_options<rows, cols>(graph));
 }
 
@@ -46,8 +42,15 @@ constexpr auto scale      = tag_spec{ type_code_v<has_scale>, options{ tag_v<str
 constexpr auto cursor     = tag_spec{ type_code_v<phs::cursor>, options{ tag_v<struct cursor_tag> } };
 }; // namespace inputs
 
+constexpr size_t memory_size            = 64;
+constexpr size_t SAMPLE_RATE            = 44100;
+constexpr size_t AUDIO_DURATION_SECONDS = 10;
+constexpr size_t TOTAL_SAMPLES          = SAMPLE_RATE * AUDIO_DURATION_SECONDS;
+constexpr size_t AUDIO_WIDTH            = 512;
+constexpr size_t AUDIO_HEIGHT           = (TOTAL_SAMPLES + AUDIO_WIDTH - 1) / AUDIO_WIDTH;
+
 template <typename T = float, size_t simd_cols>
-__attribute__((noinline)) auto create_interpolation_graph()
+auto create_linear_interpolation_graph()
 {
     using namespace nodes;
 
@@ -61,13 +64,18 @@ __attribute__((noinline)) auto create_interpolation_graph()
         n::property(cursor, props::col_offset) * n::property(scale, props::cols_f), n::property(scale, props::cols_f),
         n::property(cursor, props::cols));
 
-    // 2. Compute integer read positions and fractional amounts
-    constexpr auto interpolation = n::compute_interpolation_indices(row_indices, col_indices);
+    // 1b. Clamp float positions BEFORE floor — guarantees floor and floor+1 are in bounds
+    //     This eliminates per-index clamping in load_n
+    constexpr auto clamped_row_indices = n::clamp(row_indices, cv<T(0)>, cv<T(AUDIO_HEIGHT - 2)>);
+    constexpr auto clamped_col_indices = n::clamp(col_indices, cv<T(0)>, cv<T(AUDIO_WIDTH - 2)>);
+
+    // 2. Compute integer read positions and fractional amounts (4 corners for bilinear)
+    constexpr auto interpolation = n::compute_interpolation_indices(clamped_row_indices, clamped_col_indices);
     const auto [corrected_row_idx_block, corrected_col_idx_block, corrected_row_frac_block, corrected_col_frac_block] =
         n::decompose<4>(interpolation);
 
-    // 3. Load values for all read positions
-    constexpr auto values = n::load_n(n::input(inputs::audio_in_1), corrected_row_idx_block, corrected_col_idx_block);
+    // 3. Load values for all read positions (unclamped — positions already guaranteed valid)
+    constexpr auto values = n::load_n_unclamped(n::input(inputs::audio_in_1), corrected_row_idx_block, corrected_col_idx_block);
 
     // 4. Apply fractional amounts
     constexpr auto result = n::bilinear_fold<1, simd_cols>(values, corrected_row_frac_block, corrected_col_frac_block);
@@ -75,12 +83,47 @@ __attribute__((noinline)) auto create_interpolation_graph()
     return make_graph(result);
 }
 
-constexpr size_t memory_size            = 64;
-constexpr size_t SAMPLE_RATE            = 44100;
-constexpr size_t AUDIO_DURATION_SECONDS = 10;
-constexpr size_t TOTAL_SAMPLES          = SAMPLE_RATE * AUDIO_DURATION_SECONDS;
-constexpr size_t AUDIO_WIDTH            = 512;
-constexpr size_t AUDIO_HEIGHT           = (TOTAL_SAMPLES + AUDIO_WIDTH - 1) / AUDIO_WIDTH;
+// Backwards compat alias
+template <typename T = float, size_t simd_cols>
+auto create_interpolation_graph()
+{
+    return create_linear_interpolation_graph<T, simd_cols>();
+}
+
+template <typename T = float, size_t simd_cols>
+auto create_cubic_interpolation_graph()
+{
+    using namespace nodes;
+
+    constexpr auto cursor = n::input(inputs::cursor);
+    constexpr auto scale  = n::input(inputs::scale);
+
+    // 1. Compute floating point column indices (same as linear)
+    constexpr auto row_indices = n::steps<T, axis::col>(
+        n::property(cursor, props::row_offset) * n::property(scale, props::rows_f), cv<0>, n::property(cursor, props::cols));
+    constexpr auto col_indices = n::steps<T, axis::col>(
+        n::property(cursor, props::col_offset) * n::property(scale, props::cols_f), n::property(scale, props::cols_f),
+        n::property(cursor, props::cols));
+
+    // 1b. Clamp float positions BEFORE floor — guarantees taps at [-1,0,+1,+2] are in bounds
+    constexpr auto clamped_col_indices = n::clamp(col_indices, cv<T(1)>, cv<T(AUDIO_WIDTH - 3)>);
+
+    // 2. Compute cubic indices: 4 taps per position at offsets [-1, 0, +1, +2]
+    constexpr auto cubic_indices = n::compute_cubic_indices_1d(clamped_col_indices);
+    const auto [col_idx_4x, col_frac_4x] = n::decompose<2>(cubic_indices);
+
+    // Row indices: replicate 4x with zero offsets (all rows are same for 1D)
+    constexpr auto row_base    = n::cast<int64_t>(row_indices);
+    constexpr auto row_idx_4x  = n::replicate_4x(row_base);
+
+    // 3. Load values at all 4 tap positions (unclamped — positions already guaranteed valid)
+    constexpr auto values = n::load_n_unclamped(n::input(inputs::audio_in_1), row_idx_4x, col_idx_4x);
+
+    // 4. Apply Catmull-Rom cubic interpolation
+    constexpr auto result = n::cubic_fold_1d<1, simd_cols>(values, col_frac_4x);
+
+    return make_graph(result);
+}
 
 __attribute__((always_inline)) inline float naive_bilinear_interpolation(
     const float* audio_data, size_t width, size_t height, float row_pos, float col_pos)
@@ -124,13 +167,13 @@ __attribute__((always_inline)) inline void naive_interpolation_throughput(
     }
 }
 
-__attribute__((always_inline)) inline void simd_interpolation_throughput(
+// Core throughput loop — graph must be created by the caller, outside the timed path
+template <typename GraphT>
+__attribute__((always_inline)) inline void simd_interpolation_throughput_impl(
     std::span<const float> audio_data, std::span<float> audio_data_out, size_t sample_count, float interpolation_factor,
-    is_cv<u32> auto simd_rows, is_cv<u32> auto simd_cols)
+    is_cv<u32> auto simd_rows, is_cv<u32> auto simd_cols, GraphT const& graph)
 {
     const auto memory = block_memory<float>::make(audio_data.data(), cv<0>, cv<AUDIO_HEIGHT>, cv<AUDIO_WIDTH>, cv<AUDIO_WIDTH>, cv<1>);
-
-    auto graph = create_interpolation_graph<float, simd_cols>();
 
     size_t processed = 0;
     while (processed < sample_count)
@@ -154,10 +197,33 @@ __attribute__((always_inline)) inline void simd_interpolation_throughput(
     }
 }
 
+// Convenience wrappers that create the graph — for use in tests/correctness code (not benchmarks)
+__attribute__((always_inline)) inline void simd_interpolation_throughput(
+    std::span<const float> audio_data, std::span<float> audio_data_out, size_t sample_count, float interpolation_factor,
+    is_cv<u32> auto simd_rows, is_cv<u32> auto simd_cols)
+{
+    auto graph = create_interpolation_graph<float, simd_cols>();
+    simd_interpolation_throughput_impl(audio_data, audio_data_out, sample_count, interpolation_factor, simd_rows, simd_cols, graph);
+}
+
 __attribute__((always_inline)) inline void benchmark_simd_throughput(
     std::span<const float> audio_data, std::span<float> audio_out_data, size_t sample_count, float factor, is_cv<u64> auto simd_cols)
 {
     simd_interpolation_throughput(audio_data, audio_out_data, sample_count, factor, cv<1u>, simd_cols);
+}
+
+__attribute__((always_inline)) inline void simd_cubic_interpolation_throughput(
+    std::span<const float> audio_data, std::span<float> audio_data_out, size_t sample_count, float interpolation_factor,
+    is_cv<u32> auto simd_rows, is_cv<u32> auto simd_cols)
+{
+    auto graph = create_cubic_interpolation_graph<float, simd_cols>();
+    simd_interpolation_throughput_impl(audio_data, audio_data_out, sample_count, interpolation_factor, simd_rows, simd_cols, graph);
+}
+
+__attribute__((always_inline)) inline void benchmark_simd_cubic_throughput(
+    std::span<const float> audio_data, std::span<float> audio_out_data, size_t sample_count, float factor, is_cv<u64> auto simd_cols)
+{
+    simd_cubic_interpolation_throughput(audio_data, audio_out_data, sample_count, factor, cv<1u>, simd_cols);
 }
 
 inline std::unique_ptr<float[]> create_test_audio_data()

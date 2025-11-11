@@ -4,6 +4,7 @@
 #include <ostream>
 #include <simd/all.hpp>
 #include <string_conversions.hpp>
+#include <type_traits>
 
 // ==============================================================================
 //                           SIMD BLOCK OPERATORS
@@ -13,11 +14,14 @@ namespace phs::simd::detail
 
 // @TODO: Improve behavior with compile time values - this might be tricky!
 
+template <typename backup_t, typename _t>
+using vec_type = std::conditional_t<std::is_same_v<std::remove_cvref_t<_t>, bool>, backup_t, _t>;
+
 // Generic operator application for simd::block and scalar
 template <auto Op, typename T, size_t rows_v, size_t cols_v, axis axis_v, is_arithmetic scalar_t>
 auto apply_operator(simd::block<T, rows_v, cols_v, axis_v> block, scalar_t scalar)
 {
-    using result_t        = unwrapped_type<decltype(Op(std::declval<T>(), std::declval<scalar_t>()))>;
+    using result_t        = vec_type<T, unwrapped_type<decltype(Op(std::declval<T>(), std::declval<scalar_t>()))>>;
     constexpr size_t size = rows_v * cols_v;
 
     auto vec_block  = maybe_broadcast<result_t, size>(unwrap_value(block.value));
@@ -30,7 +34,7 @@ auto apply_operator(simd::block<T, rows_v, cols_v, axis_v> block, scalar_t scala
 template <auto Op, is_arithmetic scalar_t, typename T, size_t rows_v, size_t cols_v, axis axis_v>
 auto apply_operator(scalar_t scalar, simd::block<T, rows_v, cols_v, axis_v> block)
 {
-    using result_t        = unwrapped_type<decltype(Op(std::declval<scalar_t>(), std::declval<T>()))>;
+    using result_t        = vec_type<T, unwrapped_type<decltype(Op(std::declval<scalar_t>(), std::declval<T>()))>>;
     constexpr size_t size = rows_v * cols_v;
 
     auto vec_scalar = maybe_broadcast<result_t, size>(unwrap_value(scalar));
@@ -141,7 +145,7 @@ auto operator!=(type const& lhs, type const& rhs)
 }
 
 template <simd::is_block lhs_t, simd::is_block rhs_t>
-    requires(lhs_t::rows == rhs_t::rows && lhs_t::cols == rhs_t::cols && lhs_t::storage_axis == rhs_t::storage_axis)
+    requires(lhs_t::rows == rhs_t::rows && lhs_t::cols == rhs_t::cols)
 auto operator+(lhs_t lhs, rhs_t rhs)
 {
     using result_t = decltype(lhs.value[0] + rhs.value[0]);
@@ -149,7 +153,7 @@ auto operator+(lhs_t lhs, rhs_t rhs)
 }
 
 template <simd::is_block lhs_t, simd::is_block rhs_t>
-    requires(lhs_t::rows == rhs_t::rows && lhs_t::cols == rhs_t::cols && lhs_t::storage_axis == rhs_t::storage_axis)
+    requires(lhs_t::rows == rhs_t::rows && lhs_t::cols == rhs_t::cols)
 auto operator-(lhs_t lhs, rhs_t rhs)
 {
     using result_t = decltype(lhs.value[0] - rhs.value[0]);
@@ -157,7 +161,7 @@ auto operator-(lhs_t lhs, rhs_t rhs)
 }
 
 template <simd::is_block lhs_t, simd::is_block rhs_t>
-    requires(lhs_t::rows == rhs_t::rows && lhs_t::cols == rhs_t::cols && lhs_t::storage_axis == rhs_t::storage_axis)
+    requires(lhs_t::rows == rhs_t::rows && lhs_t::cols == rhs_t::cols)
 auto operator*(lhs_t lhs, rhs_t rhs)
 {
     using result_t = decltype(lhs.value[0] * rhs.value[0]);
@@ -165,7 +169,7 @@ auto operator*(lhs_t lhs, rhs_t rhs)
 }
 
 template <simd::is_block lhs_t, simd::is_block rhs_t>
-    requires(lhs_t::rows == rhs_t::rows && lhs_t::cols == rhs_t::cols && lhs_t::storage_axis == rhs_t::storage_axis)
+    requires(lhs_t::rows == rhs_t::rows && lhs_t::cols == rhs_t::cols)
 auto operator/(lhs_t lhs, rhs_t rhs)
 {
     using result_t = decltype(lhs.value[0] / rhs.value[0]);
@@ -173,7 +177,8 @@ auto operator/(lhs_t lhs, rhs_t rhs)
 }
 
 template <simd::is_block lhs_t, simd::is_block rhs_t>
-    requires(lhs_t::rows == rhs_t::rows && lhs_t::cols == rhs_t::cols && lhs_t::storage_axis == rhs_t::storage_axis) && requires(typename lhs_t::value_type a, typename rhs_t::value_type b) { a % b; }
+    requires(lhs_t::rows == rhs_t::rows && lhs_t::cols == rhs_t::cols)
+            && requires(typename lhs_t::value_type a, typename rhs_t::value_type b) { a % b; }
 auto operator%(lhs_t lhs, rhs_t rhs)
 {
     using result_t = decltype(lhs.value[0] % rhs.value[0]);
@@ -242,6 +247,30 @@ template <is_arithmetic scalar_t, typename T, size_t rows_v, size_t cols_v, axis
 auto operator%(scalar_t scalar, simd::block<T, rows_v, cols_v, axis_v> value)
 {
     return apply_operator<simd::ops::mod>(scalar, value);
+}
+
+template <is_arithmetic scalar_t, typename T, size_t rows_v, size_t cols_v, axis axis_v>
+auto operator<(scalar_t scalar, simd::block<T, rows_v, cols_v, axis_v> value)
+{
+    return apply_operator<simd::ops::less_than>(scalar, value);
+}
+
+template <is_arithmetic scalar_t, typename T, size_t rows_v, size_t cols_v, axis axis_v>
+auto operator<=(simd::block<T, rows_v, cols_v, axis_v> value, scalar_t scalar)
+{
+    return apply_operator<simd::ops::less_than_equal>(value, scalar);
+}
+
+template <is_arithmetic scalar_t, typename T, size_t rows_v, size_t cols_v, axis axis_v>
+auto operator>(scalar_t scalar, simd::block<T, rows_v, cols_v, axis_v> value)
+{
+    return apply_operator<simd::ops::greater_than>(scalar, value);
+}
+
+template <is_arithmetic scalar_t, typename T, size_t rows_v, size_t cols_v, axis axis_v>
+auto operator>=(simd::block<T, rows_v, cols_v, axis_v> value, scalar_t scalar)
+{
+    return apply_operator<simd::ops::greater_than_equal>(value, scalar);
 }
 
 template <typename T, size_t rows, size_t cols, axis axis_v>

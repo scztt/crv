@@ -1,6 +1,5 @@
 #pragma once
 
-#include "util/property_definitions.hpp"
 #include <basic_types.hpp>
 #include <compile_time_values.hpp>
 #include <graph/graph_processing.hpp>
@@ -8,6 +7,7 @@
 #include <simd/all.hpp>
 #include <util/apply.hpp>
 #include <util/iterate.hpp>
+#include <util/property_definitions.hpp>
 
 namespace phs::interpolation
 {
@@ -105,7 +105,8 @@ constexpr auto cubic_1d = [](const auto& memory, auto row_offset, auto column_of
 };
 
 template <typename T>
-constexpr auto sszz = sizeof(std::remove_cvref_t<decltype(unwrap_value(std::declval<T>())[0])>) / sizeof(std::remove_cvref_t<decltype(unwrap_value(std::declval<T>())[0])>);
+constexpr auto sszz = sizeof(std::remove_cvref_t<decltype(unwrap_value(std::declval<T>())[0])>)
+                      / sizeof(std::remove_cvref_t<decltype(unwrap_value(std::declval<T>())[0])>);
 
 // Bilinear interpolation - composed from two linear 1D interpolations
 template <auto rows, auto cols>
@@ -123,7 +124,8 @@ constexpr auto bilinear = [](const auto& memory, auto row_positions, auto col_po
     auto v_at_row_0  = iterated<rows>(
         [&]<size_t... Is>()
         {
-            return vector_t{ (apply::at(row_0_scale, Is) * linear_1d<axis::col, cols>(memory, apply::at(row_starts, Is), col_positions))... };
+            return vector_t{ (
+                apply::at(row_0_scale, Is) * linear_1d<axis::col, cols>(memory, apply::at(row_starts, Is), col_positions))... };
         })();
 
     auto row_1_scale = row_frac;
@@ -217,13 +219,10 @@ constexpr auto interpolated_load = [](const auto& memory, auto position)
                     if constexpr (method_v == method::nearest)
                     {
                         // // Nearest neighbor interpolation
-                        // auto element_pos = has_offset_f::make(row_idx * row_scale + position[props::row_offset_f], col_idx * col_scale + position[props::col_offset_f]);
-                        // auto r           = math::round(element_pos[props::row_offset_f]);
-                        // auto c           = math::round(element_pos[props::col_offset_f]);
-                        // auto max_r       = memory.prop(props::rows) - cv<1>;
-                        // auto max_c       = memory.prop(props::cols) - cv<1>;
-                        // auto r_clamped   = math::min(r, max_r);
-                        // auto c_clamped   = math::min(c, max_c);
+                        // auto element_pos = has_offset_f::make(row_idx * row_scale + position[props::row_offset_f], col_idx * col_scale +
+                        // position[props::col_offset_f]); auto r           = math::round(element_pos[props::row_offset_f]); auto c =
+                        // math::round(element_pos[props::col_offset_f]); auto max_r       = memory.prop(props::rows) - cv<1>; auto max_c =
+                        // memory.prop(props::cols) - cv<1>; auto r_clamped   = math::min(r, max_r); auto c_clamped   = math::min(c, max_c);
 
                         // auto tapped = memory[r_clamped, c_clamped];
 
@@ -266,7 +265,8 @@ __attribute__((always_inline)) constexpr auto steps_row(T start, T step)
 
 // Replicate each value to 4 values with offsets (PURE BROADCASTING!)
 template <typename T, size_t rows, size_t cols, axis ax>
-__attribute__((always_inline, flatten)) constexpr auto replicate_4x_with_offsets(const simd::block<T, rows, cols, ax>& input, T offset0, T offset1, T offset2, T offset3)
+__attribute__((always_inline, flatten)) constexpr auto replicate_4x_with_offsets(
+    const simd::block<T, rows, cols, ax>& input, T offset0, T offset1, T offset2, T offset3)
 {
     // Create a 4×1 offset vector: [offset0, offset1, offset2, offset3]
     simd::block<T, 4, 1, ax> offsets{};
@@ -334,7 +334,8 @@ constexpr auto extract_every_4th(const simd::block<T, rows, cols, ax>& input)
 
 // // Load multiple values based on index blocks
 // template <typename T, size_t memory_rows, size_t memory_cols, size_t idx_rows, size_t idx_cols, axis memory_ax, axis idx_ax>
-// constexpr auto load_n(const simd::block<T, memory_rows, memory_cols, memory_ax>& memory, const simd::block<int64_t, idx_rows, idx_cols, idx_ax>& row_indices, const simd::block<int64_t, idx_rows, idx_cols, idx_ax>& col_indices)
+// constexpr auto load_n(const simd::block<T, memory_rows, memory_cols, memory_ax>& memory, const simd::block<int64_t, idx_rows, idx_cols,
+// idx_ax>& row_indices, const simd::block<int64_t, idx_rows, idx_cols, idx_ax>& col_indices)
 // {
 //     auto clamped_rows = math::clamp(row_indices.value, cv<0.0>, row_indices.value);
 //     auto clamped_cols = math::clamp(col_indices.value, cv<0.0>, row_indices.value);
@@ -430,6 +431,52 @@ __attribute__((always_inline)) constexpr auto bilinear_fold(const auto& values_4
     //     return result;
     // }
     return interpolated;
+}
+
+// Function 3: Compute cubic interpolation indices and fractions (1D along columns)
+// Input: simd::block of floating-point column positions
+// Output: tuple of (col_indices_4x, col_frac_block_4x)
+//   col_indices: 4 taps per position at offsets [-1, 0, +1, +2] from floor(pos)
+//   col_fracs:   pos - floor(pos), range [0,1), replicated 4x
+template <size_t rows, size_t cols, axis ax>
+__attribute__((always_inline)) constexpr auto compute_cubic_indices_1d(const auto& col_positions)
+{
+    auto col_base = simd::block_cast<int64_t>(col_positions);
+
+    // 4 taps: p-1, p, p+1, p+2
+    auto col_indices = replicate_4x_with_offsets(col_base, int64_t{ -1 }, int64_t{ 0 }, int64_t{ 1 }, int64_t{ 2 });
+
+    // Fraction: pos - floor(pos), range [0,1)
+    // This is the distance from tap 1 (the "b" point in Catmull-Rom a,b,c,d)
+    auto col_fracs      = col_positions - simd::block_cast<float>(col_base);
+    auto col_frac_block = replicate_4x(col_fracs);
+
+    return std::make_tuple(col_indices, col_frac_block);
+}
+
+// Function 4: Fold cubic-interpolated values back to original size (1D)
+// Input: simd::block<T, rows*4, cols> of loaded values and fraction blocks
+// Output: simd::block<T, rows, cols> of Catmull-Rom interpolated values
+template <typename T, size_t rows, size_t cols, axis ax>
+__attribute__((always_inline)) constexpr auto cubic_fold_1d(const auto& values_4x, const auto& col_fracs)
+{
+    // Values arranged as groups of 4: [v(p-1), v(p), v(p+1), v(p+2)]
+    auto a = extract_every_4th<0>(values_4x); // v(p-1)
+    auto b = extract_every_4th<1>(values_4x); // v(p)
+    auto c = extract_every_4th<2>(values_4x); // v(p+1)
+    auto d = extract_every_4th<3>(values_4x); // v(p+2)
+
+    auto t = extract_every_4th<0>(col_fracs); // fraction [0,1)
+
+    // Catmull-Rom: P(t) = 0.5 * (2b + (-a+c)*t + (2a-5b+4c-d)*t² + (-a+3b-3c+d)*t³)
+    auto t2 = t * t;
+    auto t3 = t2 * t;
+
+    simd::block<T, rows, cols, ax> half{ 0.5f };
+
+    auto result = (b + b + (c - a) * t + (a + a - b * 5 + c * 4 - d) * t2 + (b * 3 - a - c * 3 + d) * t3) * half;
+
+    return result;
 }
 
 } // namespace phs::interpolation

@@ -1,6 +1,6 @@
-#include "graph/memory.hpp"
 #include <graph/digraph.hpp>
 #include <graph/graph_processing.hpp>
+#include <graph/memory.hpp>
 #include <meta_iterator.hpp>
 #include <util/Macros.h>
 

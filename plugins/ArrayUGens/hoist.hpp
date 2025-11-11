@@ -252,7 +252,15 @@ constexpr auto hoist_one_impl(auto function, auto properties, auto replacement)
     }
 };
 
-constexpr auto hoist_one_range(auto function, auto properties, auto range)
+// noinline trampoline: breaks clang's template instantiation chain by forcing
+// each specialization to be instantiated independently.
+template <typename F, typename Props>
+__attribute__((noinline)) void noinline_trampoline(F const& f, Props props)
+{
+    f(props);
+}
+
+constexpr auto hoist_one_range(auto function, const auto properties, auto range)
 {
     auto offset     = properties[range.start_spec].get();
     auto size_value = properties[range.size_spec];
@@ -267,7 +275,27 @@ constexpr auto hoist_one_range(auto function, auto properties, auto range)
                 static_assert(is_cv_any<decltype(size)>);
                 auto new_properties = properties.set(range.start_spec, offset).as_const(range.size_spec, size);
                 function(new_properties);
-                offset += size;
+                offset = offset + size;
+            }
+        });
+}
+
+constexpr auto hoist_one_range_noinline(auto function, const auto properties, auto range)
+{
+    auto offset     = properties[range.start_spec].get();
+    auto size_value = properties[range.size_spec];
+    auto ranges     = range.partitions_needed(size_value.get());
+
+    iterated_call<std::tuple_size_v<decltype(ranges)>>(
+        [&](auto i)
+        {
+            auto [size, count] = std::get<i>(ranges);
+            for (int j = 0; j < count; ++j)
+            {
+                static_assert(is_cv_any<decltype(size)>);
+                auto new_properties = properties.set(range.start_spec, offset).as_const(range.size_spec, size);
+                noinline_trampoline(function, new_properties);
+                offset = offset + size;
             }
         });
 }
@@ -390,6 +418,32 @@ constexpr auto hoisted_range(auto const& function, auto const& range, auto const
                 [&](auto new_properties)
                 {
                     return hoisted_range(function, ranges...)(new_properties);
+                },
+                properties, range);
+        };
+    }
+}
+
+// noinline variant: the innermost call to the user function goes through a noinline
+// trampoline. Use this when the hoisted function body triggers deep template instantiation
+// that would otherwise overflow clang's stack (e.g. visit_fold on complex graphs).
+constexpr auto hoisted_range_noinline(auto const& function, auto const& range, auto const&... ranges)
+{
+    if constexpr (sizeof...(ranges) == 0)
+    {
+        return [=](auto properties)
+        {
+            return detail::hoist_one_range_noinline(function, properties, range);
+        };
+    }
+    else
+    {
+        return [=](auto properties)
+        {
+            detail::hoist_one_range(
+                [&](auto new_properties)
+                {
+                    return hoisted_range_noinline(function, ranges...)(new_properties);
                 },
                 properties, range);
         };

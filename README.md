@@ -1,6 +1,6 @@
 # ArrayUGens
 
-Author: Scott Carver
+Author: SSoott Carver
 
 A simple audio volume gain plugin
 

@@ -1,4 +1,4 @@
-#include "graph_helpers.hpp"
+#include <graph_helpers.hpp>
 #include <node_syntax.hpp>
 
 THIRD_PARTY_INCLUDES_BEGIN
@@ -28,7 +28,7 @@ struct counter_state
 // Stateful operation that increments its state and adds the count to the input
 struct stateful_increment_node
 {
-    static constexpr auto initial_state(auto... inputs)
+    static constexpr auto initial_state(auto...)
     {
         return counter_state{ 0 };
     }
@@ -43,7 +43,7 @@ struct stateful_increment_node
 
 struct stateful_accumulate_node
 {
-    static constexpr auto initial_state(auto... inputs)
+    static constexpr auto initial_state(auto...)
     {
         return counter_state{ 0 };
     }
@@ -69,7 +69,7 @@ TEST_CASE("Stateful graph processing", "[graph][stateful]")
     {
         auto initial_states = digraph::visit_fold_transform(initial_state_visitor, computation_graph);
 
-    STATIC_CHECK(std::is_same_v<decltype(initial_states.at<0>().value), counter_state>);
+        STATIC_CHECK(std::is_same_v<decltype(initial_states.at<0>().value), counter_state>);
         STATIC_CHECK(std::is_same_v<decltype(initial_states.at<1>().value), counter_state>);
         STATIC_CHECK(std::is_same_v<decltype(initial_states.at<2>().value), no_state>);
 

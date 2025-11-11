@@ -18,7 +18,9 @@ struct SIMDBlockMatcher : Catch::Matchers::MatcherBase<simd::block<T, Rows, Cols
     simd::block<T, Rows, Cols, Layout> expected;
     T tolerance;
 
-    SIMDBlockMatcher(const simd::block<T, Rows, Cols, Layout>& exp, T tol = T(1e-6)) : expected(exp), tolerance(tol)
+    SIMDBlockMatcher(const simd::block<T, Rows, Cols, Layout>& exp, T tol = T(1e-6))
+        : expected(exp),
+          tolerance(tol)
     {
     }
 
@@ -95,7 +97,9 @@ TEST_CASE("SIMD vcat function", "[simd][block_functions][vcat]")
 
         auto result = simd::vcat(top, bottom);
 
-        simd::block<float, 4, 3, axis::col> expected = { { 1.0f, 2.0f, 3.0f }, { 4.0f, 5.0f, 6.0f }, { 7.0f, 8.0f, 9.0f }, { 10.0f, 11.0f, 12.0f } };
+        simd::block<float, 4, 3, axis::col> expected = {
+            { 1.0f, 2.0f, 3.0f }, { 4.0f, 5.0f, 6.0f }, { 7.0f, 8.0f, 9.0f }, { 10.0f, 11.0f, 12.0f }
+        };
 
         CHECK_THAT(result, ApproximatelyEquals(expected));
     }
@@ -123,7 +127,9 @@ TEST_CASE("SIMD slice function", "[simd][block_functions][slice]")
 {
     SECTION("slice with axis::col blocks")
     {
-        simd::block<float, 4, 4, axis::col> source = { { 1.0f, 2.0f, 3.0f, 4.0f }, { 5.0f, 6.0f, 7.0f, 8.0f }, { 9.0f, 10.0f, 11.0f, 12.0f }, { 13.0f, 14.0f, 15.0f, 16.0f } };
+        simd::block<float, 4, 4, axis::col> source = {
+            { 1.0f, 2.0f, 3.0f, 4.0f }, { 5.0f, 6.0f, 7.0f, 8.0f }, { 9.0f, 10.0f, 11.0f, 12.0f }, { 13.0f, 14.0f, 15.0f, 16.0f }
+        };
 
         auto result = simd::slice<float, 4, 4, 2, 2, axis::col>(source, 1, 1);
 
@@ -136,7 +142,9 @@ TEST_CASE("SIMD slice function", "[simd][block_functions][slice]")
     {
         // TODO: This test is failing - axis::row slice implementation has indexing issues
         // The loop structure in slice function for axis::row may be incorrect
-        simd::block<double, 4, 4, axis::row> source = { { 1.0, 2.0, 3.0, 4.0 }, { 5.0, 6.0, 7.0, 8.0 }, { 9.0, 10.0, 11.0, 12.0 }, { 13.0, 14.0, 15.0, 16.0 } };
+        simd::block<double, 4, 4, axis::row> source = {
+            { 1.0, 2.0, 3.0, 4.0 }, { 5.0, 6.0, 7.0, 8.0 }, { 9.0, 10.0, 11.0, 12.0 }, { 13.0, 14.0, 15.0, 16.0 }
+        };
 
         auto result = simd::slice<double, 4, 4, 2, 3, axis::row>(source, 0, 1);
 
@@ -252,8 +260,7 @@ TEST_CASE("SIMD for_each function", "[simd][block_functions][for_each]")
             {
                 return x + y;
             },
-            a,
-            b);
+            a, b);
 
         simd::block<float, 2, 2, axis::col> expected = { { 11.0f, 22.0f }, { 33.0f, 44.0f } };
 

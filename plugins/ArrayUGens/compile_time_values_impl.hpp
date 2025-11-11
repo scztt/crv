@@ -4,7 +4,6 @@
 #include <options.hpp>
 #include <tag.hpp>
 #include <type_tools.hpp>
-#include <util/apply_values.hpp>
 #include <util/call_or_forward.hpp>
 #include <util/forward_move.hpp>
 
@@ -20,22 +19,22 @@ struct __nttp_probe
 };
 
 // Strong version: call must be a core constant expression AND its result NTTP-usable.
-#define CAN_MATERIALIZE_CALL(F_EXPR, /* args... */...) (requires { typename __nttp_probe<std::invoke((F_EXPR), __VA_ARGS__)>; })
+#define RESULT_IS_CONSTEXPR(F_EXPR, /* args... */...) (requires { typename __nttp_probe<std::invoke((F_EXPR), __VA_ARGS__)>; })
 
 // Lighter version: just “constexpr-invocable” (result type can be non-NTTP).
 // We force CE via a dummy NTTP of *int* that discards the call’s value.
-#define IS_CONSTEXPR_INVOKABLE(F_EXPR, /* args... */...)                                                                                                                                                                                                                                                   \
-    (requires {                                                                                                                                                                                                                                                                                            \
-        []<int = ((void)std::invoke((F_EXPR), __VA_ARGS__), 0)>()                                                                                                                                                                                                                                          \
-        {                                                                                                                                                                                                                                                                                                  \
-        };                                                                                                                                                                                                                                                                                                 \
+#define IS_CONSTEXPR_INVOKABLE(F_EXPR, /* args... */...)                                                                                   \
+    (requires {                                                                                                                            \
+        []<int = ((void)std::invoke((F_EXPR), __VA_ARGS__), 0)>()                                                                          \
+        {                                                                                                                                  \
+        };                                                                                                                                 \
     })
 
-#define VALID_AS_TEMPLATE_ARGUMENT(var)                                                                                                                                                                                                                                                                    \
-    (requires {                                                                                                                                                                                                                                                                                            \
-        []<auto V = (var)>()                                                                                                                                                                                                                                                                               \
-        {                                                                                                                                                                                                                                                                                                  \
-        };                                                                                                                                                                                                                                                                                                 \
+#define VALID_AS_TEMPLATE_ARGUMENT(var)                                                                                                    \
+    (requires {                                                                                                                            \
+        []<auto V = (var)>()                                                                                                               \
+        {                                                                                                                                  \
+        };                                                                                                                                 \
     })
 
 namespace phs
@@ -581,10 +580,10 @@ struct constant_value : mixins<storage_t, constant_value<storage_t, value, opts>
     static constexpr auto options = opts;
     static constexpr auto tag     = opts.tag;
 
-    template <typename Input>
-    constexpr constant_value(Input v)
+    template <typename input_t>
+    constexpr constant_value(input_t v)
     {
-        static_assert(Input::is_constant, "Value must be constant");
+        static_assert(input_t::is_constant, "Value must be constant");
         static_assert(static_cast<value_t>(v) == value, "Value mismatch");
     }
 
@@ -594,7 +593,7 @@ struct constant_value : mixins<storage_t, constant_value<storage_t, value, opts>
     static constexpr bool is_constant  = true;
     static constexpr auto static_value = value;
 
-    [[nodiscard]] constexpr auto& get() const
+    [[nodiscard]] constexpr auto get() const -> auto const&
     {
         return static_value;
     }
@@ -672,27 +671,27 @@ template <typename storage_t, storage_t Value, auto Options = default_options>
     requires(is_options<decltype(Options)>)
 using make_constant_value = typename make_constant_value_impl<constant_value<storage_t, Value, Options>>::type;
 
-template <typename storage_t, auto value, is_options auto Options = default_options>
+template <typename storage_t, auto value, is_options auto options_v = default_options>
 constexpr auto make_cr_value_type()
 {
     // Don't make recursive values - unwrap if we detect storage is already a c_value
     if constexpr (requires { storage_t::is_properties; })
     {
-        if constexpr (Options.tag == no_tag{})
+        if constexpr (options_v.tag == no_tag{})
         {
             return type_code<storage_t>{};
         }
         else
         {
-            using _t              = storage_t::template from_pack<value>;
-            using subproperties_t = subproperty_cast_t<storage_t, Options.tag>;
+            using _t = storage_t::template from_pack<value>;
 
             return type_code<_t>{};
         }
     }
     else if constexpr (is_cv_any<storage_t>)
     {
-        static_assert(storage_t::options.tag == Options.tag, "storage_t tag must match Options tag");
+        static_assert(
+            storage_t::options.tag == options_v.tag || storage_t::options.tag == no_tag_v, "storage_t tag must match Options tag");
         static_assert(value == storage_t::static_value, "Value must match storage_t's static_value");
         return type_code<storage_t>{};
     }
@@ -702,11 +701,11 @@ constexpr auto make_cr_value_type()
     }
     else if constexpr (is_runtime_marker_value<value>)
     {
-        return type_code<runtime_value<storage_t, Options>>{};
+        return type_code<runtime_value<storage_t, options_v>>{};
     }
     else
     {
-        return type_code<constant_value<storage_t, static_cast<storage_t>(value), Options>>{};
+        return type_code<constant_value<storage_t, static_cast<storage_t>(value), options_v>>{};
     }
 }
 
@@ -793,10 +792,10 @@ struct tag_spec
     }
 
     // @TODO not ideal because these get duplicated, right?
-    template <typename tag_t>
-    static constexpr auto with_storage(tag_t)
+    template <typename typecode_t>
+    static constexpr auto with_storage(typecode_t)
     {
-        return tag_spec<typename tag_t::type, Options>{};
+        return tag_spec<typename typecode_t::type, Options>{};
     }
 
     template <typename other_t>
@@ -847,7 +846,7 @@ constexpr auto apply_with_func(args_t const&... args)
     using result_type = std::remove_cvref_t<decltype(typed_invoke<unwrapped_type<args_t>...>::call(func, unwrap_value(args)...))>;
 
     // @TODO lets make some rigorous tests for this, beacuse the behavior is subtle....
-    if constexpr (CAN_MATERIALIZE_CALL(func, unwrap_value(args)...))
+    if constexpr (RESULT_IS_CONSTEXPR(func, unwrap_value(args)...))
     {
         // All arguments are constant - evaluate at compile time
         constexpr auto result = typed_invoke<unwrapped_type<args_t>...>::call(func, unwrap_value(args)...);
@@ -948,11 +947,12 @@ struct property
         template <is_tag_spec auto search_spec, auto const_value>
         // @TODO require same type
         using replace_with_const =
-            std::conditional_t<search_spec == spec_v, typename property<search_spec>::template instance<decltype(const_value)>, instance>;
+            std::conditional_t<search_spec == spec_v, decltype(property<search_spec>::make(cv<const_value>)), instance>;
 
         constexpr instance(auto v)
-            : mixin_base{},
-              value_base{ v }
+            : value_base{ v },
+              mixin_base{}
+
         {
             if constexpr (requires { v.options.tag; })
             {
@@ -1016,9 +1016,9 @@ inline void static_test_1()
     constexpr auto func_result_const    = func(cv<3>, cv<4>); // Should be c_value<int, 12>
     constexpr auto func_result_nonconst = func(3, cv<4>); // Should be c_value<int, 12>
 
-    static_assert(CAN_MATERIALIZE_CALL(func.static_value, cv<3>, cv<4>));
+    static_assert(RESULT_IS_CONSTEXPR(func.static_value, cv<3>, cv<4>));
     constexpr auto func_actual = func.static_value;
-    static_assert(CAN_MATERIALIZE_CALL(func_actual, cv<3>, cv<4>));
+    static_assert(RESULT_IS_CONSTEXPR(func_actual, cv<3>, cv<4>));
     constexpr auto func_actual_result = apply_values<func_actual>(cv<3>, cv<4>);
     static_assert(is_cv_any<decltype(func_actual_result)>);
 
@@ -1133,13 +1133,13 @@ template <auto Spec, typename Tuple>
 constexpr auto matching_type_index = matching_type_index_impl<Spec, Tuple>();
 
 template <typename spec_t>
-constexpr auto matching_spec_index(spec_t spec, auto property_tuple)
+constexpr auto matching_spec_index(spec_t, auto property_tuple)
 {
     return std::apply(
         [&](auto... property)
         {
             size_t index = 0;
-            ((property.spec == spec_t{} ? true : (index++, false)) || ...);
+            (void)((property.spec == spec_t{} || (index++, false)) || ...);
             // assert(index < sizeof...(property), "No matching property spec found.");
             return index;
         },
@@ -1183,8 +1183,6 @@ struct properties_spec
         // static_assert(sizeof...(property_specs_t) == sizeof...(property_instances_t), "Must provide a constant value for each
         // property.");
 
-        // static constexpr auto is_properties = true;
-
         using properties_base_t = properties_spec;
         using subtypes          = std::tuple<typename property_instances_t::template with_options_t<property_specs_t::spec.options>...>;
 
@@ -1195,6 +1193,13 @@ struct properties_spec
         auto get() const -> decltype(auto)
         {
             return *this;
+        }
+
+        template <size_t index>
+        friend auto get(instance&& props)
+        {
+            constexpr auto spec = std::tuple_element_t<index, std::tuple<property_specs_t...>>::spec;
+            return props->prop(spec);
         }
 
         template <typename other_t>
@@ -1215,7 +1220,7 @@ struct properties_spec
         {
             using new_properties = decltype(transform_specs(spec_transform));
 
-            auto leaf_value_transform = [&](auto value, auto tag)
+            auto leaf_value_transform = [&](auto value, auto spec)
             {
                 using value_type = std::remove_cvref_t<decltype(value)>;
                 if constexpr (is_aggregate_value<value_type>)
@@ -1224,11 +1229,11 @@ struct properties_spec
                 }
                 else
                 {
-                    return value_transform(value.untagged(), tag);
+                    return value_transform(value.untagged(), spec);
                 }
             };
 
-            return new_properties::make(leaf_value_transform((*this)[property_specs_t::spec], property_specs_t::spec.tag)...);
+            return new_properties::make(leaf_value_transform((*this)[property_specs_t::spec], property_specs_t::spec)...);
         }
 
         constexpr instance(instance&)       = default;
@@ -1273,15 +1278,15 @@ struct properties_spec
             }
         }
 
-        template <typename first_spec_t, typename... specs_t>
-        constexpr auto operator[](first_spec_t spec, specs_t... specs) const -> decltype(auto)
+        template <is_tag_spec first_spec_t, is_tag_spec... specs_t>
+        constexpr auto operator[](first_spec_t spec, specs_t... rest_specs) const -> decltype(auto)
         {
             const auto& p = this->prop(spec);
             if constexpr (is_aggregate_value<std::remove_cvref_t<decltype(p)>>)
             {
                 if constexpr (sizeof...(specs_t) > 0)
                 {
-                    return p[specs...];
+                    return p[rest_specs...];
                 }
                 else
                 {
@@ -1330,17 +1335,16 @@ struct properties_spec
             return as_const_impl<new_t>(this);
         }
 
-        template <typename spec_t>
-        constexpr auto set(spec_t spec, auto new_value) const
+        constexpr auto set(is_tag_spec auto target_spec, auto new_value) const
         {
             return transform(
                 [](auto s)
                 {
                     return s;
                 },
-                [&](auto value, auto tag)
+                [&](auto value, auto spec)
                 {
-                    if constexpr (spec == tag)
+                    if constexpr (target_spec.tag == spec.tag)
                     {
                         return new_value;
                     }
@@ -1365,6 +1369,7 @@ struct properties_spec
     }
 
     template <typename value_t>
+        requires(sizeof...(property_specs_t) != 1)
     static constexpr auto make(value_t&& value)
     {
         using decated_t = std::remove_cvref_t<value_t>;

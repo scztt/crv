@@ -23,15 +23,16 @@ struct FieldList
 
 #define FIELD_REF(field_name) &this_t::field_name
 
-#define DEFINE_FIELDS(...)                                                                                                                                                                                                                                                                                 \
-    struct _self_macro_self_type_tag;                                                                                                                                                                                                                                                                      \
-    auto _self_macro_self_type_tag() -> ::self_macro::store_with_type<struct _self_macro_self_type_tag, typename ::self_macro::detail::remove_pointer<decltype(this)>::type, void>;                                                                                                                        \
-    using this_t      = ::self_macro::retrieve<struct _self_macro_self_type_tag>;                                                                                                                                                                                                                          \
-    using field_list  = FieldList<FOR_EACH(FIELD_REF, __VA_ARGS__)>;                                                                                                                                                                                                                                       \
-    using field_types = typename field_list::types;                                                                                                                                                                                                                                                        \
-    constexpr static auto field_ptrs()                                                                                                                                                                                                                                                                     \
-    {                                                                                                                                                                                                                                                                                                      \
-        return field_list::ptrs;                                                                                                                                                                                                                                                                           \
+#define DEFINE_FIELDS(...)                                                                                                                 \
+    struct _self_macro_self_type_tag;                                                                                                      \
+    auto _self_macro_self_type_tag() -> ::self_macro::store_with_type<                                                                     \
+        struct _self_macro_self_type_tag, typename ::self_macro::detail::remove_pointer<decltype(this)>::type, void>;                      \
+    using this_t      = ::self_macro::retrieve<struct _self_macro_self_type_tag>;                                                          \
+    using field_list  = FieldList<FOR_EACH(FIELD_REF, __VA_ARGS__)>;                                                                       \
+    using field_types = typename field_list::types;                                                                                        \
+    constexpr static auto field_ptrs()                                                                                                     \
+    {                                                                                                                                      \
+        return field_list::ptrs;                                                                                                           \
     }
 
 // clang-format off
