@@ -160,6 +160,7 @@ add_executable(tests
     tests/window_assembly.cpp
     tests/interpolation_correctness.cpp
     tests/pipe_syntax_tests.cpp
+    tests/compile_time_value_tests.cpp
 )
 
 target_include_directories(tests PRIVATE tests/)
@@ -186,6 +187,25 @@ target_precompile_headers(tests PRIVATE plugins/ArrayUGens/prefix.hpp)
 #     PRIVATE
 #     ArrayUGens
 # )
+####################################################################################################
+
+####################################################################################################
+## examples -- one runnable binary per slide topic, dispatched from main.cpp
+add_executable(examples
+    examples/main.cpp
+    examples/01_compile_time_values.cpp
+    examples/02_properties.cpp
+    examples/03_hoisting.cpp
+    examples/04_graphs.cpp
+    examples/05_simd.cpp
+)
+
+target_link_libraries(examples
+    PRIVATE
+    ArrayUGens
+)
+
+target_precompile_headers(examples PRIVATE plugins/ArrayUGens/prefix.hpp)
 ####################################################################################################
 
 ####################################################################################################
