@@ -1,5 +1,5 @@
-#include <simd/all.hpp>
-#include <util/Macros.h>
+#include <crv/simd/all.hpp>
+#include <crv/util/Macros.h>
 
 THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/catch_test_macros.hpp>
@@ -7,7 +7,7 @@ THIRD_PARTY_INCLUDES_BEGIN
 THIRD_PARTY_INCLUDES_END
 
 using namespace Catch::Matchers;
-using namespace phs;
+using namespace crv;
 
 namespace
 {
@@ -55,9 +55,9 @@ auto ApproximatelyEquals(const simd::block<T, Rows, Cols, Layout>& expected, T t
 }
 } // namespace
 
-// ==============================================================================
-//                           CONCATENATION TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// CONCATENATION TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD hcat function", "[simd][block_functions][hcat]")
 {
@@ -119,9 +119,9 @@ TEST_CASE("SIMD vcat function", "[simd][block_functions][vcat]")
     }
 }
 
-// ==============================================================================
-//                           SLICING TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// SLICING TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD slice function", "[simd][block_functions][slice]")
 {
@@ -154,9 +154,9 @@ TEST_CASE("SIMD slice function", "[simd][block_functions][slice]")
     }
 }
 
-// ==============================================================================
-//                           TRANSPOSE TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// TRANSPOSE TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD transpose_block function", "[simd][block_functions][transpose_block]")
 {
@@ -212,9 +212,9 @@ TEST_CASE("SIMD transpose_block_values function", "[simd][block_functions][trans
     }
 }
 
-// ==============================================================================
-//                           FOR_EACH TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// FOR_EACH TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD for_each function", "[simd][block_functions][for_each]")
 {
@@ -268,9 +268,9 @@ TEST_CASE("SIMD for_each function", "[simd][block_functions][for_each]")
     }
 }
 
-// ==============================================================================
-//                           BROADCASTING TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// BROADCASTING TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD broadcast functions", "[simd][block_functions][broadcast]")
 {
@@ -326,11 +326,63 @@ TEST_CASE("SIMD broadcast functions", "[simd][block_functions][broadcast]")
 
         CHECK_THAT(result, ApproximatelyEquals(expected));
     }
+
+    // MxN block multiplied by a 1xN row vector: row vec broadcasts across rows.
+    SECTION("broadcast_mul - MxN block * 1xN row vec")
+    {
+        simd::block<double, 2, 3, axis::col> block_mn = { { 1.0, 2.0, 3.0 }, { 4.0, 5.0, 6.0 } };
+        simd::block<double, 1, 3, axis::col> row_vec  = { { 10.0, 100.0, 1000.0 } };
+
+        auto result = simd::broadcast_mul(block_mn, row_vec);
+
+        simd::block<double, 2, 3, axis::col> expected = { { 10.0, 200.0, 3000.0 }, { 40.0, 500.0, 6000.0 } };
+
+        CHECK_THAT(result, ApproximatelyEquals(expected));
+    }
+
+    // Same shapes swapped: dispatcher should pick the right argument order.
+    SECTION("broadcast_mul - 1xN row vec * MxN block")
+    {
+        simd::block<double, 1, 3, axis::col> row_vec  = { { 10.0, 100.0, 1000.0 } };
+        simd::block<double, 2, 3, axis::col> block_mn = { { 1.0, 2.0, 3.0 }, { 4.0, 5.0, 6.0 } };
+
+        auto result = simd::broadcast_mul(row_vec, block_mn);
+
+        simd::block<double, 2, 3, axis::col> expected = { { 10.0, 200.0, 3000.0 }, { 40.0, 500.0, 6000.0 } };
+
+        CHECK_THAT(result, ApproximatelyEquals(expected));
+    }
+
+    // MxN block multiplied by a Mx1 col vector: col vec broadcasts across cols.
+    SECTION("broadcast_mul - MxN block * Mx1 col vec")
+    {
+        simd::block<double, 3, 2, axis::col> block_mn = { { 1.0, 2.0 }, { 3.0, 4.0 }, { 5.0, 6.0 } };
+        simd::block<double, 3, 1, axis::col> col_vec  = { { 10.0 }, { 100.0 }, { 1000.0 } };
+
+        auto result = simd::broadcast_mul(block_mn, col_vec);
+
+        simd::block<double, 3, 2, axis::col> expected = { { 10.0, 20.0 }, { 300.0, 400.0 }, { 5000.0, 6000.0 } };
+
+        CHECK_THAT(result, ApproximatelyEquals(expected));
+    }
+
+    // Same shapes swapped.
+    SECTION("broadcast_mul - Mx1 col vec * MxN block")
+    {
+        simd::block<double, 3, 1, axis::col> col_vec  = { { 10.0 }, { 100.0 }, { 1000.0 } };
+        simd::block<double, 3, 2, axis::col> block_mn = { { 1.0, 2.0 }, { 3.0, 4.0 }, { 5.0, 6.0 } };
+
+        auto result = simd::broadcast_mul(col_vec, block_mn);
+
+        simd::block<double, 3, 2, axis::col> expected = { { 10.0, 20.0 }, { 300.0, 400.0 }, { 5000.0, 6000.0 } };
+
+        CHECK_THAT(result, ApproximatelyEquals(expected));
+    }
 }
 
-// ==============================================================================
-//                           EDGE CASE TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// EDGE CASE TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD block functions edge cases", "[simd][block_functions][edge_cases]")
 {

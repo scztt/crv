@@ -1,6 +1,6 @@
-// ============================================================================
+///////////////////////////////////////////////////////
 // Example 2: Properties (typed key-value bundles)
-// ============================================================================
+///////////////////////////////////////////////////////
 //
 // A `properties<spec1, spec2, ...>` is a compile-time-described bundle of
 // named values. Each spec carries a unique type tag, a storage type, and
@@ -20,15 +20,15 @@
 //
 //   3. Mixins layer interface on top of `properties`. e.g. `has_size` knows
 //      how to answer .rows() / .cols() instead of just prop[rows].
-// ============================================================================
+///////////////////////////////////////////////////////
 
-#include <compile_time_values.hpp>
-#include <util/property_definitions.hpp>
+#include <crv/compile_time_values.hpp>
+#include <crv/util/property_definitions.hpp>
 
 #include <array>
 #include <cstdio>
 
-using namespace phs;
+using namespace crv;
 
 namespace example_02
 {
@@ -51,12 +51,11 @@ void run()
     static_assert(sz_const[props::rows] == 4u);
     static_assert(sz_const[props::cols] == 8u);
 
-    std::printf("has_size::make(cv<4>, cv<8>): rows=%u cols=%u\n",
-                (unsigned) sz_const[props::rows].get(),
-                (unsigned) sz_const[props::cols].get());
-    std::printf("has_size::make(4, 8):         rows=%u cols=%u\n",
-                (unsigned) sz_runtime[props::rows].get(),
-                (unsigned) sz_runtime[props::cols].get());
+    std::printf(
+        "has_size::make(cv<4>, cv<8>): rows=%u cols=%u\n", (unsigned)sz_const[props::rows].get(), (unsigned)sz_const[props::cols].get());
+    std::printf(
+        "has_size::make(4, 8):         rows=%u cols=%u\n", (unsigned)sz_runtime[props::rows].get(),
+        (unsigned)sz_runtime[props::cols].get());
 
     // ------------------------------------------------------------------------
     // 2.  cv-valued fields evaporate. The all-cv instance is 1 byte; mixed is
@@ -72,16 +71,16 @@ void run()
     //     (`row_getter` / `col_getter` mixins are wired via the spec options.)
     // ------------------------------------------------------------------------
     std::printf("\nMixin accessors (sz_const.rows() etc):\n");
-    std::printf("  sz_const.rows() = %u\n", (unsigned) sz_const.rows());
-    std::printf("  sz_const.cols() = %u\n", (unsigned) sz_const.cols());
+    std::printf("  sz_const.rows() = %u\n", (unsigned)sz_const.rows());
+    std::printf("  sz_const.cols() = %u\n", (unsigned)sz_const.cols());
 
     // ------------------------------------------------------------------------
     // 4.  cv-ness is per-field. After construction you can ask: was this
     //     field a cv at compile time, or is it carrying a runtime value?
     // ------------------------------------------------------------------------
     static_assert(is_cv_any<decltype(sz_const[props::rows])>);
-    static_assert(is_cv_any<decltype(sz_mixed[props::rows])>);  // rows is still cv
-    static_assert(is_rv_any<decltype(sz_mixed[props::cols])>);  // cols became rv
+    static_assert(is_cv_any<decltype(sz_mixed[props::rows])>); // rows is still cv
+    static_assert(is_rv_any<decltype(sz_mixed[props::cols])>); // cols became rv
     std::printf("\nPer-field cv-ness on sz_mixed (cv<4>, rv{8}):\n");
     std::printf("  is_cv_any<rows> = true (compile-time)\n");
     std::printf("  is_cv_any<cols> = false (runtime)\n");
@@ -90,20 +89,20 @@ void run()
     // 5.  Nested properties: `rect_t` = (size, offset), each itself a 2-field
     //     properties bundle. Access nests: rect[props::size, props::rows].
     // ------------------------------------------------------------------------
-    using rect_t       = properties<props::size, props::offset>;
-    constexpr auto off = has_offset::make(cv<2u>, cv<3u>);
+    using rect_t        = properties<props::size, props::offset>;
+    constexpr auto off  = has_offset::make(cv<2u>, cv<3u>);
     constexpr auto rect = rect_t::make(sz_const, off);
 
-    static_assert(rect[props::size,   props::rows]       == 4u);
-    static_assert(rect[props::size,   props::cols]       == 8u);
+    static_assert(rect[props::size, props::rows] == 4u);
+    static_assert(rect[props::size, props::cols] == 8u);
     static_assert(rect[props::offset, props::row_offset] == 2u);
     static_assert(rect[props::offset, props::col_offset] == 3u);
 
     std::printf("\nNested rect (size + offset):\n");
-    std::printf("  rect[size,   rows]       = %u\n", (unsigned) rect[props::size,   props::rows].get());
-    std::printf("  rect[size,   cols]       = %u\n", (unsigned) rect[props::size,   props::cols].get());
-    std::printf("  rect[offset, row_offset] = %u\n", (unsigned) rect[props::offset, props::row_offset].get());
-    std::printf("  rect[offset, col_offset] = %u\n", (unsigned) rect[props::offset, props::col_offset].get());
+    std::printf("  rect[size,   rows]       = %u\n", (unsigned)rect[props::size, props::rows].get());
+    std::printf("  rect[size,   cols]       = %u\n", (unsigned)rect[props::size, props::cols].get());
+    std::printf("  rect[offset, row_offset] = %u\n", (unsigned)rect[props::offset, props::row_offset].get());
+    std::printf("  rect[offset, col_offset] = %u\n", (unsigned)rect[props::offset, props::col_offset].get());
 
     // ------------------------------------------------------------------------
     // 6.  Property transforms.
@@ -115,15 +114,13 @@ void run()
     //     transform_specs takes a constexpr lambda that maps each spec to a
     //     new spec (here: same tag, new storage type).
     // ------------------------------------------------------------------------
-    using array_size_t = has_size::transform_specs_t<
-        [](auto spec) {
-            using storage = decltype(spec)::storage;
-            return spec.with_storage(type_code<std::array<storage, 4>>{});
-        }>;
+    using array_size_t = has_size::transform_specs_t<[](auto spec)
+                                                     {
+                                                         using storage = decltype(spec)::storage;
+                                                         return spec.with_storage(type_code<std::array<storage, 4>>{});
+                                                     }>;
 
-    auto array_size = array_size_t::make(
-        std::array<u32, 4>{ 1, 2, 3, 4 },
-        std::array<u32, 4>{ 5, 6, 7, 8 });
+    auto array_size = array_size_t::make(std::array<u32, 4>{ 1, 2, 3, 4 }, std::array<u32, 4>{ 5, 6, 7, 8 });
 
     std::printf("\nTransformed `has_size` -> array<u32,4> per field:\n");
     std::printf("  sizeof(array_size) = %zu (two 4-element u32 arrays)\n", sizeof(array_size));
@@ -137,15 +134,21 @@ void run()
     //     STILL all-cv -- cv * cv stays cv.
     // ------------------------------------------------------------------------
     constexpr auto doubled = rect.transform(
-        [](auto spec) constexpr { return spec; },
-        [](const auto& v, auto) constexpr { return v * cv<2u>; });
+        [](auto spec) constexpr
+        {
+            return spec;
+        },
+        [](const auto& v, auto) constexpr
+        {
+            return v * cv<2u>;
+        });
 
     static_assert(doubled[props::size, props::rows] == 8u);
     static_assert(doubled[props::offset, props::col_offset] == 6u);
 
     std::printf("\nValue transform (rect * 2, all stays cv):\n");
-    std::printf("  doubled[size, rows]       = %u\n", (unsigned) doubled[props::size, props::rows].get());
-    std::printf("  doubled[offset, col_off]  = %u\n", (unsigned) doubled[props::offset, props::col_offset].get());
+    std::printf("  doubled[size, rows]       = %u\n", (unsigned)doubled[props::size, props::rows].get());
+    std::printf("  doubled[offset, col_off]  = %u\n", (unsigned)doubled[props::offset, props::col_offset].get());
 
     std::printf("\n");
 }

@@ -1,8 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
-#include <simd/all.hpp>
+#include <crv/simd/all.hpp>
 
-using namespace phs;
+using namespace crv;
 
 TEST_CASE("SIMD transpose_block_memory function", "[simd][transpose_memory]")
 {

@@ -1,6 +1,6 @@
-// ============================================================================
+///////////////////////////////////////////////////////
 // Example 5: SIMD vectorization
-// ============================================================================
+///////////////////////////////////////////////////////
 //
 // The library expresses vectorized operations on `simd::block<T, R, C, axis>`:
 // an R-by-C matrix backed by a GCC/clang vector type. Most arithmetic ops are
@@ -22,21 +22,21 @@
 // fields can be either cv or rv, which means a fully-cv block_memory has
 // **zero runtime storage** for its metadata. Critically, alignment as a cv
 // gives you compile-time-checkable alignment correctness through the type.
-// ============================================================================
+///////////////////////////////////////////////////////
 
-#include <basic_types.hpp>
-#include <compile_time_values.hpp>
-#include <graph/memory.hpp>
-#include <simd/all.hpp>
+#include <crv/basic_types.hpp>
+#include <crv/compile_time_values.hpp>
+#include <crv/graph/memory.hpp>
+#include <crv/simd/all.hpp>
 
 #include <cstdio>
 
-using namespace phs;
+using namespace crv;
 
 namespace example_05
 {
 
-// Helpers for printf-ing blocks
+// Helpers for println-ing blocks
 template <typename T, size_t R, size_t C, axis A>
 static void print_block(const char* label, const simd::block<T, R, C, A>& b)
 {
@@ -46,7 +46,7 @@ static void print_block(const char* label, const simd::block<T, R, C, A>& b)
         std::printf("    [");
         for (size_t c = 0; c < C; ++c)
         {
-            std::printf("%6.2f%s", (double) b(r, c), c + 1 == C ? "" : ", ");
+            std::printf("%6.2f%s", (double)b(r, c), c + 1 == C ? "" : ", ");
         }
         std::printf("]\n");
     }
@@ -79,7 +79,7 @@ void run()
     // ------------------------------------------------------------------------
     // 2.  Fill constructor: every element gets the same value.
     // ------------------------------------------------------------------------
-    simd::block<float, 1, 8, axis::col> ones(1.0f);  // explicit fill ctor
+    simd::block<float, 1, 8, axis::col> ones(1.0f); // explicit fill ctor
     print_block("\nfilled block (one value)", ones);
 
     // ------------------------------------------------------------------------
@@ -100,12 +100,12 @@ void run()
     alignas(16) static const float buffer[4] = { 1.0f, 2.0f, 3.0f, 4.0f };
 
     constexpr auto mem = block_memory<float>::make(
-        cv<&buffer[0]>,         // data_ptr   (cv)
-        cv<0>,                  // alignment  (cv -- aligned at offset 0)
-        cv<4>,                  // rows       (cv)
-        cv<4>,                  // cols       (cv)
-        cv<4>,                  // row_stride (cv)
-        cv<1>);                 // col_stride (cv)
+        cv<&buffer[0]>, // data_ptr   (cv)
+        cv<0>, // alignment  (cv -- aligned at offset 0)
+        cv<4>, // rows       (cv)
+        cv<4>, // cols       (cv)
+        cv<4>, // row_stride (cv)
+        cv<1>); // col_stride (cv)
 
     static_assert(is_cv_any<decltype(mem.prop(props::alignment))>);
     static_assert(mem.prop(props::alignment) == 0);

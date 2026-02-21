@@ -1,16 +1,16 @@
-#include <simd/all.hpp>
-#include <util/Macros.h>
+#include <crv/simd/all.hpp>
+#include <crv/util/Macros.h>
 
 THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 THIRD_PARTY_INCLUDES_END
 
-using namespace phs;
+using namespace crv;
 
-// ==============================================================================
-//                           BINARY OPERATOR TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// BINARY OPERATOR TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD block binary operators - same axis", "[simd][block_operators][binary]")
 {
@@ -120,9 +120,9 @@ TEST_CASE("SIMD block binary operators - same axis", "[simd][block_operators][bi
     }
 }
 
-// ==============================================================================
-//                           UNARY OPERATOR TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// UNARY OPERATOR TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD block unary operators", "[simd][block_operators][unary]")
 {
@@ -176,9 +176,9 @@ TEST_CASE("SIMD block unary operators", "[simd][block_operators][unary]")
     }
 }
 
-// ==============================================================================
-//                           BITWISE OPERATOR TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// BITWISE OPERATOR TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD block bitwise operators", "[simd][block_operators][bitwise]")
 {
@@ -235,9 +235,9 @@ TEST_CASE("SIMD block bitwise operators", "[simd][block_operators][bitwise]")
     }
 }
 
-// ==============================================================================
-//                           COMPARISON OPERATOR TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// COMPARISON OPERATOR TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD block comparison operators", "[simd][block_operators][comparison]")
 {
@@ -271,9 +271,9 @@ TEST_CASE("SIMD block comparison operators", "[simd][block_operators][comparison
     }
 }
 
-// ==============================================================================
-//                           SPECIAL OPERATOR TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// SPECIAL OPERATOR TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD block special operators", "[simd][block_operators][special]")
 {
@@ -302,9 +302,9 @@ TEST_CASE("SIMD block special operators", "[simd][block_operators][special]")
     }
 }
 
-// ==============================================================================
-//                           AXIS INVARIANCE TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// AXIS INVARIANCE TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD block operators - axis invariance", "[simd][block_operators][axis_invariance]")
 {
@@ -332,9 +332,9 @@ TEST_CASE("SIMD block operators - axis invariance", "[simd][block_operators][axi
     }
 }
 
-// ==============================================================================
-//                           EDGE CASE TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// EDGE CASE TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD block operators edge cases", "[simd][block_operators][edge_cases]")
 {
@@ -385,9 +385,9 @@ TEST_CASE("SIMD block operators edge cases", "[simd][block_operators][edge_cases
     }
 }
 
-// ==============================================================================
-//                           MIXED AXIS TESTS (TODO)
-// ==============================================================================
+///////////////////////////////////////////////////////
+// MIXED AXIS TESTS (TODO)
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD block operators - mixed axes", "[simd][block_operators][mixed]")
 {
@@ -409,9 +409,9 @@ TEST_CASE("SIMD block operators - mixed axes", "[simd][block_operators][mixed]")
     }
 }
 
-// ==============================================================================
-//                           SCALAR OPERATOR TESTS (TODO)
-// ==============================================================================
+///////////////////////////////////////////////////////
+// SCALAR OPERATOR TESTS (TODO)
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD block scalar operators", "[simd][block_operators][scalar]")
 {

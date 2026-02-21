@@ -1,8 +1,8 @@
-#include <compile_time_values_impl.hpp>
-#include <graph/memory.hpp>
-#include <util/property_definitions.hpp>
+#include <crv/compile_time_values_impl.hpp>
+#include <crv/graph/memory.hpp>
+#include <crv/util/property_definitions.hpp>
 
-using namespace phs;
+using namespace crv;
 
 constexpr auto row = has_rows::make(cv<10u>);
 static_assert(row.get() == 10u);
@@ -119,9 +119,9 @@ const auto foo_cv_plus = foo_cv + 4;
 static_assert(is_cv_any<decltype(foo_cv)>);
 
 template <typename T>
-using bounded_memory = properties<phs::detail::memory_mixin<T>::bounded_option, props::data_ptr<T>, props::alignment, props::length>;
+using bounded_memory = properties<crv::detail::memory_mixin<T>::bounded_option, props::data_ptr<T>, props::alignment, props::length>;
 
-using util = phs::detail::memory_util<float>;
+using util = crv::detail::memory_util<float>;
 
 std::array<float, 256> arr = {};
 

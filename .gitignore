@@ -1,10 +1,21 @@
-.vscode
+# IDE / editor
+.vscode/
+.idea/
 
-cmake-build-*
-compile_commands/
+# CMake build outputs
+cmake-build-*/
 build/
-
-.DS_Store
-
-_deps/
 CMakeFiles/
+_deps/
+compile_commands.json
+compile_commands/
+
+_capture/
+
+# Python
+__pycache__/
+*.pyc
+
+# OS / personal
+.DS_Store
+.mcp.json

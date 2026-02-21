@@ -1,0 +1,899 @@
+#pragma once
+
+#include <crv/basic_types.hpp>
+#include <crv/options.hpp>
+#include <crv/tag.hpp>
+#include <crv/type_tools.hpp>
+#include <crv/util/call_or_forward.hpp>
+#include <crv/util/forward_move.hpp>
+
+#include <cassert>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+// @TODO move to other file
+template <auto V>
+struct __nttp_probe
+{
+};
+
+// Strong version: call must be a core constant expression AND its result NTTP-usable.
+#define RESULT_IS_CONSTEXPR(F_EXPR, /* args... */...) (requires { typename __nttp_probe<std::invoke((F_EXPR), __VA_ARGS__)>; })
+
+// Lighter version: just “constexpr-invocable” (result type can be non-NTTP).
+// We force CE via a dummy NTTP of *int* that discards the call’s value.
+#define IS_CONSTEXPR_INVOKABLE(F_EXPR, /* args... */...)                                                                                   \
+    (requires {                                                                                                                            \
+        []<int = ((void)std::invoke((F_EXPR), __VA_ARGS__), 0)>()                                                                          \
+        {                                                                                                                                  \
+        };                                                                                                                                 \
+    })
+
+#define VALID_AS_TEMPLATE_ARGUMENT(var)                                                                                                    \
+    (requires {                                                                                                                            \
+        []<auto V = (var)>()                                                                                                               \
+        {                                                                                                                                  \
+        };                                                                                                                                 \
+    })
+
+namespace crv
+{
+
+namespace detail
+{
+
+struct runtime_marker
+{
+    template <typename T>
+    constexpr operator T() const
+    {
+        return T{};
+    }
+};
+
+template <typename storage_t, is_options auto opts = default_options>
+struct runtime_value;
+
+template <typename storage_t, storage_t Value, is_options auto opts = default_options>
+struct constant_value;
+
+template <typename type>
+struct is_rv_impl : std::false_type
+{
+};
+
+template <typename storage_t, auto options_t>
+struct is_rv_impl<runtime_value<storage_t, options_t>> : std::true_type
+{
+};
+
+template <typename type>
+struct is_cv_impl : std::false_type
+{
+};
+
+template <typename storage_t, storage_t value, auto opts>
+struct is_cv_impl<constant_value<storage_t, value, opts>> : std::true_type
+{
+};
+
+template <typename storage_t, storage_t value>
+struct is_cv_impl<constant_value<storage_t, value>> : std::true_type
+{
+};
+
+template <typename type_t>
+concept is_crv_any = requires {
+    { std::remove_cvref_t<type_t>::is_constant } -> std::convertible_to<bool>;
+};
+
+template <typename type_t, typename value_t>
+concept is_crv = requires {
+    { std::remove_cvref_t<type_t>::is_constant } -> std::convertible_to<bool>;
+    requires std::is_convertible_v<typename std::remove_cvref_t<type_t>::value_t, value_t>;
+};
+
+template <typename type_t>
+concept is_cv_any = is_crv_any<type_t> && std::remove_cvref_t<type_t>::is_constant;
+
+template <typename type_t, typename value_t>
+concept is_cv = is_crv<type_t, value_t> && std::remove_cvref_t<type_t>::is_constant;
+
+template <typename type_t>
+concept is_rv_any = is_crv_any<type_t> && !std::remove_cvref_t<type_t>::is_constant;
+
+template <typename type_t, typename value_t>
+concept is_rv = is_crv<type_t, value_t> && !std::remove_cvref_t<type_t>::is_constant;
+
+template <typename T>
+concept is_aggregate_value = requires { std::remove_cvref_t<T>::is_properties; };
+
+template <typename T>
+concept is_property = requires { std::remove_cvref_t<T>::is_property; };
+
+template <is_cv_any T>
+constexpr auto unwrap_value_v = std::remove_cvref_t<T>::static_value;
+
+template <typename tag_t>
+constexpr auto subproperty_cast(auto&& value, tag_t) -> decltype(auto)
+{
+    using decayed_t = std::remove_cvref_t<decltype(value)>;
+
+    if constexpr (is_property<decayed_t>)
+    {
+        using new_type_t = decayed_t::template as_subproperty_of<tag_t{}>;
+        return static_cast<new_type_t>(fwd(value.untagged()));
+    }
+    else if constexpr (is_aggregate_value<decayed_t>)
+    {
+        using new_type_t = decayed_t::properties_base_t::template as_subproperties_of<tag_t{}>;
+        return static_cast<new_type_t>(fwd(value));
+    }
+    else
+    {
+        return fwd(value);
+    }
+}
+
+auto extract_type(auto value)
+{
+    using T = std::remove_cvref_t<decltype(value)>;
+    if constexpr (is_aggregate_value<T>)
+    {
+        return type_code<decltype(value)>{};
+    }
+    else if constexpr (is_property<T>)
+    {
+        return type_code<typename decltype(extract_type(std::declval<typename T::storage>()))::type>{};
+    }
+    else if constexpr (is_crv_any<T>)
+    {
+        return type_code<typename decltype(extract_type(std::declval<typename T::value_t>()))::type>{};
+    }
+    else
+    {
+        return type_code<decltype(value)>{};
+    }
+}
+
+template <typename T>
+using unwrapped_type = decltype(extract_type(std::declval<T>()))::type;
+
+template <typename T, auto Tag>
+using subproperty_cast_t = std::remove_cvref_t<decltype(subproperty_cast(std::declval<T>(), Tag))>;
+
+template <typename T>
+constexpr auto unwrap_value(T&& value) -> decltype(auto)
+{
+    using decayed_t = std::remove_cvref_t<T>;
+
+    if constexpr (is_aggregate_value<decayed_t>)
+    {
+        return fwd_as<T>(value);
+    }
+    else if constexpr (is_property<decayed_t>)
+    {
+        return unwrap_value(fwd_as<T>(value).get());
+    }
+    else if constexpr (is_cv_any<decayed_t>)
+    {
+        // cv::get() returns a static constexpr primitive by value — no unwrapping needed
+        return unwrap_value(fwd_as<T>(value).get());
+    }
+    else if constexpr (is_rv_any<decayed_t>)
+    {
+        return unwrap_value(fwd_as<T>(value).get());
+    }
+    else
+    {
+        return fwd_as<T>(value);
+    }
+}
+
+template <auto func>
+struct apply_wrapper
+{
+    template <typename... args_t>
+    __attribute__((always_inline)) constexpr auto operator()(args_t&&... args) const;
+
+    template <typename rhs_t>
+    __attribute__((always_inline)) constexpr auto operator|(rhs_t const&) const
+    {
+        return apply_wrapper<[](auto&&... args)
+                             {
+                                 return rhs_t::func(func(fwd(args)...));
+                             }>{};
+    }
+};
+
+// Convenience function for creating apply_wrapper instances
+template <auto func>
+constexpr auto apply_values = apply_wrapper<func>{};
+
+enum class mixin_options
+{
+    none,
+    equals,
+    equality,
+    pointer,
+    math_ops,
+    callable,
+};
+
+template <typename T>
+struct equals_mixin
+{
+    constexpr auto operator==(auto const& other) const
+    {
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a == b;
+                            }>(get_class(), other);
+    }
+
+    constexpr auto operator!=(auto const& other) const
+    {
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a != b;
+                            }>(get_class(), other);
+    }
+
+private:
+    [[nodiscard]] constexpr auto get_class() const -> T const&
+    {
+        return static_cast<T const&>(*this);
+    }
+};
+
+template <typename T>
+struct equality_mixin
+{
+    constexpr auto operator<=(auto const& other) const
+    {
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a <= b;
+                            }>(this->get_class(), other);
+    }
+
+    constexpr auto operator<(auto const& other) const
+    {
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a < b;
+                            }>(this->get_class(), other);
+    }
+
+    constexpr auto operator>=(auto const& other) const
+    {
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a >= b;
+                            }>(this->get_class(), other);
+    }
+
+    constexpr auto operator>(auto const& other) const
+    {
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a > b;
+                            }>(this->get_class(), other);
+    }
+
+private:
+    [[nodiscard]] constexpr auto get_class() const -> T const&
+    {
+        return static_cast<T const&>(*this);
+    }
+};
+
+template <typename T>
+struct boolean_mixin
+{
+    constexpr auto operator&&(auto const& other) const
+    {
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a && b;
+                            }>(this->get_class(), other);
+    }
+
+    constexpr auto operator||(auto const& other) const
+    {
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a || b;
+                            }>(this->get_class(), other);
+    }
+
+    constexpr auto operator!() const
+    {
+        return apply_values<[](auto a)
+                            {
+                                return !a;
+                            }>(this->get_class());
+    }
+
+private:
+    [[nodiscard]] constexpr auto get_class() const -> T const&
+    {
+        return static_cast<T const&>(*this);
+    }
+};
+
+template <size_t Alignment, typename T>
+constexpr bool is_aligned(const T* ptr)
+{
+    return (reinterpret_cast<uintptr_t>(ptr) % Alignment) == 0;
+}
+
+template <typename T>
+struct pointer_mixin
+{
+    constexpr auto operator+(auto other) const
+    {
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a + b;
+                            }>(this->get_class(), other);
+    }
+
+private:
+    constexpr auto get_class() const -> T const&
+    {
+        return static_cast<T const&>(*this);
+    }
+};
+
+template <typename T>
+struct math_ops_mixin
+{
+    constexpr auto operator+(auto const& other) const
+    {
+        return apply_values<[](const auto a, const auto b)
+                            {
+                                return a + b;
+                            }>(this->get_class(), other);
+    }
+
+    constexpr auto operator-(auto const& other) const
+    {
+        return apply_values<[](auto a, auto b)
+                            {
+                                return a - b;
+                            }>(this->get_class(), other);
+    }
+
+    constexpr auto operator*(auto const& other) const
+    {
+        return apply_values<
+            [](auto a, auto b) -> decltype(a * b)
+            {
+                return a * b;
+            }>(this->get_class(), other);
+    }
+
+    constexpr auto operator/(auto const& other) const
+    {
+        return apply_values<
+            [](auto a, auto b) -> decltype(a * b)
+            {
+                return a / b;
+            }>(this->get_class(), other);
+    }
+
+private:
+    [[nodiscard]] constexpr auto get_class() const -> T const&
+    {
+        return static_cast<T const&>(*this);
+    }
+};
+
+template <typename T>
+struct callable_mixin
+{
+    static constexpr auto is_callable_mixin = true;
+
+    constexpr auto operator()(auto&&... args) const
+    {
+        constexpr auto func = T::static_value;
+        return apply_values<func>(fwd(args)...);
+    }
+};
+
+template <typename T>
+struct integral_math_ops_mixin
+{
+    constexpr auto operator%(auto const& other) const
+    {
+        return apply_values<[](const auto a, const auto b)
+                            {
+                                return a % b;
+                            }>(this->get_class(), other);
+    }
+
+private:
+    [[nodiscard]] constexpr auto get_class() const -> T const&
+    {
+        return static_cast<T const&>(*this);
+    }
+};
+
+template <typename T>
+concept supports_equals = requires(T t) {
+    { t == t } -> std::convertible_to<bool>;
+    { t != t } -> std::convertible_to<bool>;
+};
+
+template <typename T>
+concept supports_equality = requires(T t) {
+    { t < t } -> std::convertible_to<bool>;
+    { t <= t } -> std::convertible_to<bool>;
+    { t > t } -> std::convertible_to<bool>;
+    { t >= t } -> std::convertible_to<bool>;
+};
+
+template <typename T>
+concept supports_call_operator = requires { &T::operator(); };
+
+template <typename T>
+concept supports_math_ops = requires(T t) {
+    { t + t } -> std::convertible_to<T>;
+    { t - t } -> std::convertible_to<T>;
+    { t * t } -> std::convertible_to<T>;
+    { t / t } -> std::convertible_to<T>;
+};
+static_assert(supports_math_ops<int>);
+static_assert(supports_math_ops<double>);
+struct test_not_a_number
+{
+};
+static_assert(!supports_math_ops<test_not_a_number>);
+
+template <typename T>
+concept supports_boolean_ops = requires(T t) {
+    { t && t } -> std::convertible_to<T>;
+    { t || t } -> std::convertible_to<T>;
+    { !t } -> std::convertible_to<T>;
+};
+static_assert(supports_boolean_ops<bool>);
+static_assert(!supports_boolean_ops<struct _not_boolean>);
+
+template <typename T>
+concept supports_integral_math_ops = requires(T t) {
+    { t % t } -> std::convertible_to<T>;
+};
+static_assert(supports_integral_math_ops<int>);
+static_assert(!supports_integral_math_ops<double>);
+
+template <typename T>
+concept supports_pointer = std::is_pointer_v<std::remove_cv_t<T>>;
+
+static_assert(!supports_pointer<int>);
+static_assert(supports_pointer<int*>);
+static_assert(supports_pointer<int const*>);
+
+template <typename T>
+struct EmptyBase
+{
+};
+
+template <bool Condition, typename Mixin>
+using conditional_mixin = std::conditional_t<Condition, Mixin, EmptyBase<Mixin>>;
+
+template <typename value_t, typename type, is_options auto opts = default_options>
+struct mixins : conditional_mixin<supports_equals<value_t>, equals_mixin<type>>,
+                conditional_mixin<supports_equality<value_t>, equality_mixin<type>>,
+                conditional_mixin<supports_pointer<value_t>, pointer_mixin<type>>,
+                conditional_mixin<supports_math_ops<value_t>, math_ops_mixin<type>>,
+                conditional_mixin<supports_boolean_ops<value_t>, boolean_mixin<type>>,
+                conditional_mixin<supports_integral_math_ops<value_t>, integral_math_ops_mixin<type>>,
+                conditional_mixin<supports_call_operator<value_t> || opts.has_option(mixin_options::callable), callable_mixin<type>>
+{
+    using mixins_list = std::tuple<
+        conditional_mixin<supports_equals<value_t>, equals_mixin<type>>,
+        conditional_mixin<supports_equality<value_t>, equality_mixin<type>>,
+        conditional_mixin<supports_pointer<value_t>, pointer_mixin<type>>,
+        conditional_mixin<supports_math_ops<value_t>, math_ops_mixin<type>>,
+        conditional_mixin<supports_boolean_ops<value_t>, boolean_mixin<type>>,
+        conditional_mixin<supports_integral_math_ops<value_t>, integral_math_ops_mixin<type>>,
+        conditional_mixin<supports_call_operator<value_t> || opts.has_option(mixin_options::callable), callable_mixin<type>>>;
+};
+
+template <typename storage_t, is_options auto opts>
+struct runtime_value : mixins<storage_t, runtime_value<storage_t, opts>, opts>
+{
+    using value_t = storage_t;
+
+    static constexpr auto tag          = opts.tag;
+    static constexpr auto options      = opts;
+    static constexpr auto is_constant  = false;
+    static constexpr auto static_value = runtime_marker{};
+    value_t value;
+
+    constexpr ~runtime_value()                               = default;
+    constexpr runtime_value(runtime_value const&)            = default;
+    constexpr runtime_value(runtime_value&&)                 = default;
+    constexpr runtime_value& operator=(runtime_value const&) = default;
+    constexpr runtime_value& operator=(runtime_value&&)      = default;
+
+    template <typename input_t>
+        requires(!is_rv_any<std::remove_cvref_t<input_t>> && !std::same_as<std::remove_cvref_t<input_t>, runtime_value>)
+    constexpr runtime_value(input_t&& v)
+        : value(static_cast<value_t>(unwrap_value(fwd_as<input_t>(v))))
+    {
+    }
+
+    template <typename input_t>
+        requires(is_rv_any<std::remove_cvref_t<input_t>> && !std::same_as<std::remove_cvref_t<input_t>, runtime_value>)
+    constexpr runtime_value(input_t&& v)
+        : value(static_cast<value_t>(unwrap_value(fwd_as<input_t>(v))))
+    {
+        static_assert(opts.tag.can_assign_from(std::remove_cvref_t<input_t>::options.tag));
+    }
+
+    [[nodiscard]] constexpr auto get(this auto&& self) -> auto&&
+    {
+        return fwd_as<decltype(self)>(self).value;
+    }
+
+    [[nodiscard]] constexpr auto untagged(this auto&& self)
+    {
+        return runtime_value<storage_t, opts.untagged()>{ fwd_as<decltype(self)>(self).value };
+    }
+
+    constexpr operator value_t() const
+    {
+        return get();
+    }
+
+    template <typename other_t>
+    constexpr auto cast_to(this auto&& self)
+    {
+        return runtime_value<other_t, opts>{ static_cast<other_t>(fwd_as<decltype(self)>(self).get()) };
+    }
+
+    template <is_options auto options>
+    using with_options_t = runtime_value<storage_t, options>;
+
+    template <is_options auto... options>
+    constexpr auto with_options(this auto&& self)
+    {
+        return with_options_t{ fwd_as<decltype(self)>(self).value };
+    }
+};
+
+template <typename input_t>
+runtime_value(input_t) -> runtime_value<typename std::remove_cvref_t<input_t>>;
+
+struct const_init
+{
+};
+
+template <typename storage_t, storage_t value, is_options auto opts>
+struct constant_value : mixins<storage_t, constant_value<storage_t, value, opts>, opts>
+{
+    using value_t                 = storage_t;
+    static constexpr auto options = opts;
+    static constexpr auto tag     = opts.tag;
+
+    template <typename input_t>
+    constexpr constant_value(input_t v)
+    {
+        static_assert(input_t::is_constant, "Value must be constant");
+        static_assert(static_cast<value_t>(v) == value, "Value mismatch");
+    }
+
+    constexpr constant_value(const_init) {};
+    constexpr constant_value() = default;
+
+    static constexpr bool is_constant  = true;
+    static constexpr auto static_value = value;
+
+    [[nodiscard]] constexpr auto get() const -> auto const&
+    {
+        return static_value;
+    }
+
+    static constexpr auto get_instance()
+    {
+        return constant_value<storage_t, value, opts>{};
+    }
+
+    [[nodiscard]] constexpr auto untagged() const
+    {
+        return constant_value<storage_t, value, opts.untagged()>{};
+    }
+
+    constexpr operator value_t() const
+    {
+        return static_value;
+    }
+
+    template <typename other_t>
+    constexpr auto cast_to() const
+    {
+        constexpr auto other = static_cast<typename other_t::value_t>(value);
+        return constant_value<other_t, other, opts>{};
+    }
+
+    template <is_options auto options>
+    using with_options_t = constant_value<storage_t, value, options>;
+
+    template <is_options auto options>
+    constexpr auto with_options() const
+    {
+        return with_options_t{};
+    }
+
+    // Equality operator - be more specific to avoid ambiguity with !=
+    template <typename other_type_t>
+    constexpr auto operator==(other_type_t const& other) const -> bool
+    {
+        return other == get();
+    }
+};
+
+template <auto V>
+concept is_runtime_marker_value = std::same_as<std::remove_cvref_t<decltype(V)>, runtime_marker>;
+
+template <typename T>
+struct make_runtime_value_impl;
+
+template <typename storage_t, auto Options>
+    requires(is_options<decltype(Options)>)
+struct make_runtime_value_impl<runtime_value<storage_t, Options>>
+{
+    using type = runtime_value<storage_t, Options>;
+};
+
+template <typename storage_t, auto Options = default_options>
+    requires(is_options<decltype(Options)>)
+using make_runtime_value = typename make_runtime_value_impl<runtime_value<storage_t, Options>>::type;
+
+template <typename storage_t>
+struct make_constant_value_impl
+{
+    using type = constant_value<storage_t, storage_t{}, default_options>;
+};
+
+template <typename storage_t, storage_t Value, is_options auto Options>
+    requires(is_cv_any<storage_t>)
+struct make_constant_value_impl<constant_value<storage_t, Value, Options>>
+{
+    using type = constant_value<storage_t, Value, Options>;
+};
+
+template <typename storage_t, storage_t Value, auto Options = default_options>
+    requires(is_options<decltype(Options)>)
+using make_constant_value = typename make_constant_value_impl<constant_value<storage_t, Value, Options>>::type;
+
+template <typename storage_t, auto value, is_options auto options_v = default_options>
+constexpr auto make_cr_value_type()
+{
+    // Don't make recursive values - unwrap if we detect storage is already a c_value
+    if constexpr (requires { storage_t::is_properties; })
+    {
+        if constexpr (options_v.tag == no_tag{})
+        {
+            return type_code<storage_t>{};
+        }
+        else
+        {
+            using _t = storage_t::template from_pack<value>;
+
+            return type_code<_t>{};
+        }
+    }
+    else if constexpr (is_cv_any<storage_t>)
+    {
+        static_assert(
+            storage_t::options.tag == options_v.tag || storage_t::options.tag == no_tag_v, "storage_t tag must match Options tag");
+        static_assert(value == storage_t::static_value, "Value must match storage_t's static_value");
+        return type_code<storage_t>{};
+    }
+    else if constexpr (is_rv_any<storage_t>)
+    {
+        return type_code<storage_t>{};
+    }
+    else if constexpr (is_runtime_marker_value<value>)
+    {
+        return type_code<runtime_value<storage_t, options_v>>{};
+    }
+    else
+    {
+        return type_code<constant_value<storage_t, static_cast<storage_t>(value), options_v>>{};
+    }
+}
+
+template <typename storage_t, auto value, is_options auto options = default_options>
+using cv_value = decltype(make_cr_value_type<storage_t, value, options>())::type;
+
+template <typename input_t>
+constexpr auto make_c_value(input_t&& input)
+{
+    using decayed_t = std::remove_cvref_t<input_t>;
+
+    if constexpr (is_cv_any<decayed_t>)
+    {
+        return cv_value<typename decayed_t::value_t, decayed_t::static_value, decayed_t::options>{};
+    }
+    else if constexpr (is_rv_any<input_t>)
+    {
+        return cv_value<typename decayed_t::value_t, runtime_marker{}, decayed_t::options>{ fwd(input) };
+    }
+    else
+    {
+        return cv_value<decayed_t, runtime_marker{}, default_options>{ fwd(input) };
+    }
+}
+
+// Tagged value assert - uses static_assert for constant_value<bool>, runtime assert for runtime_value<bool>
+template <bool Value, is_options auto Options>
+constexpr void tagged_value_assert_impl(
+    constant_value<bool, Value, Options> const&, const char*, size_t, const char* = "Static assertion failed")
+{
+    // "Static assertion failed: " + std::string(message) + " at " + std::string(filename) + ":" + std::to_string(line);
+    static_assert(Value);
+}
+
+template <is_options auto Options>
+constexpr void tagged_value_assert_impl(
+    [[maybe_unused]] runtime_value<bool, Options> const& condition, const char*, size_t, const char* = "Runtime assertion failed")
+{
+    // std::cout << "Runtime assertion at " << filename << ":" << line << " - " << message << std::endl;
+    assert(condition.get());
+}
+
+constexpr void tagged_value_assert_impl([[maybe_unused]] bool condition, const char*, size_t, const char* = "Runtime assertion failed")
+{
+    // std::cout << "Runtime assertion at " << filename << ":" << line << " - " << message << std::endl;
+    assert(condition);
+}
+
+#define tagged_value_assert(condition, msg) tagged_value_assert_impl(condition, __FILE__, __LINE__, msg)
+
+template <auto V, is_options auto Options = default_options>
+constexpr auto cv{ cv_value<std::remove_cvref_t<decltype(V)>, V, Options>{} };
+
+template <auto V, is_options auto Options = default_options>
+constexpr auto _cv{ cv_value<std::remove_cvref_t<decltype(V)>, V, Options>{} };
+
+template <typename _t>
+constexpr auto cv_cast(auto value)
+{
+    return apply_values<[](auto v)
+                        {
+                            return static_cast<_t>(v);
+                        }>(value);
+}
+
+constexpr auto callable_opts = options{ no_tag{}, cv<mixin_options::callable> };
+
+template <auto V, is_options auto Options = default_options>
+constexpr auto cv_func{ cv_value<std::remove_cvref_t<decltype(V)>, V, options{ no_tag{}, cv<mixin_options::callable> }>{} };
+
+template <typename storage_t, auto Options = default_options>
+    requires(is_options<decltype(Options)>)
+struct tag_spec
+{
+    using storage                 = storage_t;
+    static constexpr auto options = Options;
+    static constexpr auto tag     = Options.tag;
+
+    constexpr tag_spec()                           = default;
+    constexpr tag_spec(const tag_spec&)            = default;
+    constexpr tag_spec(tag_spec&&)                 = default;
+    constexpr tag_spec& operator=(const tag_spec&) = default;
+    constexpr tag_spec& operator=(tag_spec&&)      = default;
+    constexpr tag_spec(auto...)
+    {
+    }
+
+    // @TODO not ideal because these get duplicated, right?
+    template <typename typecode_t>
+    static constexpr auto with_storage(typecode_t)
+    {
+        return tag_spec<typename typecode_t::type, Options>{};
+    }
+
+    template <typename other_t>
+    constexpr auto operator==(other_t const&) const -> bool
+    {
+        return std::is_same_v<tag_spec, other_t>;
+    }
+};
+
+template <typename storage_t, is_options options_t_t>
+tag_spec(type_code<storage_t>, options_t_t) -> tag_spec<storage_t, options_t_t{}>;
+
+template <typename T>
+struct is_tag_spec_impl : std::false_type
+{
+};
+
+template <typename storage_t, is_options auto Options>
+struct is_tag_spec_impl<tag_spec<storage_t, Options>> : std::true_type
+{
+};
+
+template <typename T>
+concept is_tag_spec = is_tag_spec_impl<std::remove_cvref_t<T>>::value;
+
+template <typename LHS, typename RHS>
+using tuple_cat_t = decltype(std::tuple_cat(std::declval<LHS>(), std::declval<RHS>()));
+
+template <auto func, typename... args_t>
+constexpr auto apply_with_func(args_t&&... args)
+{
+    using result_type = std::remove_cvref_t<decltype(func(unwrap_value(args)...))>;
+
+    if constexpr (RESULT_IS_CONSTEXPR(func, unwrap_value(args)...))
+    {
+        // All arguments are constant - evaluate at compile time
+        constexpr auto result = func(unwrap_value(args)...);
+        if constexpr (is_cv_any<decltype(result)>)
+        {
+            return result;
+        }
+        else
+        {
+            return constant_value<result_type, unwrap_value(result)>{};
+        }
+    }
+    else if constexpr ((is_crv_any<args_t> || ...))
+    {
+        // At least one argument is a c_value, so we want to return a c_value
+        const auto result = func(unwrap_value(args)...);
+        if constexpr (is_crv_any<decltype(result)>)
+        {
+            return result;
+        }
+        else
+        {
+            return make_c_value(unwrap_value(result));
+        }
+    }
+    else
+    {
+        // NO values are c_values, so we just keep the "raw" value.
+        return func(fwd_as<args_t>(args)...);
+    }
+}
+
+template <auto func>
+template <typename... args_t>
+__attribute__((always_inline)) constexpr auto apply_wrapper<func>::operator()(args_t&&... args) const
+{
+    return detail::apply_with_func<func>(fwd(args)...);
+}
+
+template <typename value_t>
+using as_crv_type = std::conditional_t<is_crv_any<value_t>, std::remove_cvref_t<value_t>, runtime_value<std::remove_cvref_t<value_t>>>;
+
+template <typename _t>
+concept is_crv_any_or_properties = is_crv_any<_t> || is_aggregate_value<_t>;
+
+} // namespace detail
+
+using detail::_cv;
+using detail::apply_values;
+using detail::cv;
+using detail::cv_func;
+using detail::is_aggregate_value;
+using detail::is_crv;
+using detail::is_crv_any;
+using detail::is_cv;
+using detail::is_cv_any;
+using detail::is_property;
+using detail::is_rv;
+using detail::is_rv_any;
+using detail::is_tag_spec;
+using detail::mixin_options;
+using detail::tag_spec;
+using detail::unwrap_value;
+using detail::unwrapped_type;
+
+} // namespace crv

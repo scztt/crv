@@ -1,6 +1,6 @@
-#include <simd/vector.hpp>
-#include <simd/vector_functions.hpp>
-#include <util/Macros.h>
+#include <crv/simd/vector.hpp>
+#include <crv/simd/vector_functions.hpp>
+#include <crv/util/Macros.h>
 
 THIRD_PARTY_INCLUDES_BEGIN
 #include <catch2/catch_test_macros.hpp>
@@ -8,7 +8,7 @@ THIRD_PARTY_INCLUDES_BEGIN
 THIRD_PARTY_INCLUDES_END
 
 using namespace Catch::Matchers;
-using namespace phs;
+using namespace crv;
 
 namespace
 {
@@ -50,9 +50,9 @@ auto ApproximatelyEquals(const simd::vector<T, Size>& expected, T tolerance = T(
 }
 } // namespace
 
-// ==============================================================================
-//                           VECTOR CREATION TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// VECTOR CREATION TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD make_vector function", "[simd][vector_functions][make_vector]")
 {
@@ -99,9 +99,9 @@ TEST_CASE("SIMD steps_v constant", "[simd][vector_functions][steps_v]")
     }
 }
 
-// ==============================================================================
-//                           BROADCAST TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// BROADCAST TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD vector_filled function", "[simd][vector_functions][vector_filled]")
 {
@@ -120,9 +120,9 @@ TEST_CASE("SIMD vector_filled function", "[simd][vector_functions][vector_filled
     }
 }
 
-// ==============================================================================
-//                           TRANSPOSE TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// TRANSPOSE TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD transpose function", "[simd][vector_functions][transpose]")
 {
@@ -140,9 +140,9 @@ TEST_CASE("SIMD transpose function", "[simd][vector_functions][transpose]")
     }
 }
 
-// ==============================================================================
-//                           GATHER LOAD TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// GATHER LOAD TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD gather_load function", "[simd][vector_functions][gather_load]")
 {
@@ -159,9 +159,9 @@ TEST_CASE("SIMD gather_load function", "[simd][vector_functions][gather_load]")
     }
 }
 
-// ==============================================================================
-//                           FOR_EACH TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// FOR_EACH TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD for_each function", "[simd][vector_functions][for_each]")
 {
@@ -185,9 +185,9 @@ TEST_CASE("SIMD for_each function", "[simd][vector_functions][for_each]")
     }
 }
 
-// ==============================================================================
-//                           UTILITY FUNCTION TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// UTILITY FUNCTION TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD cast function", "[simd][vector_functions][cast]")
 {
@@ -211,9 +211,9 @@ TEST_CASE("SIMD cast function", "[simd][vector_functions][cast]")
     }
 }
 
-// ==============================================================================
-//                           EDGE CASE TESTS
-// ==============================================================================
+///////////////////////////////////////////////////////
+// EDGE CASE TESTS
+///////////////////////////////////////////////////////
 
 TEST_CASE("SIMD vector functions edge cases", "[simd][vector_functions][edge_cases]")
 {

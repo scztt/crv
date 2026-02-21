@@ -1,6 +1,6 @@
-// ============================================================================
+///////////////////////////////////////////////////////
 // Example 1: Compile-time / runtime values
-// ============================================================================
+///////////////////////////////////////////////////////
 //
 // The library provides a uniform interface for values that can be either:
 //
@@ -13,14 +13,15 @@
 // all-cv args -> cv result, any rv -> rv result.
 //
 // This is the foundation everything else in the library builds on.
-// ============================================================================
+///////////////////////////////////////////////////////
 
-#include <compile_time_values.hpp>
+#include <crv/compile_time_values.hpp>
 
 #include <cstdio>
+#include <print>
 
-using namespace phs;
-using phs::detail::runtime_value;  // runtime_value lives in `detail`; bring it into scope
+using namespace crv;
+using crv::detail::runtime_value; // runtime_value lives in `detail`; bring it into scope
 
 namespace example_01
 {
@@ -83,7 +84,10 @@ void run()
     //
     //     Either way, the result is wrapped in the right kind automatically.
     // ------------------------------------------------------------------------
-    constexpr auto add = apply_values<[](auto a, auto b) { return a + b; }>;
+    constexpr auto add = apply_values<[](auto a, auto b)
+                                      {
+                                          return a + b;
+                                      }>;
 
     // All-cv: result is cv.
     constexpr auto cv_sum = add(cv<3>, cv<4>);
@@ -121,16 +125,14 @@ void run()
             else
             {
                 auto result = signal * static_cast<double>(amp.get());
-                std::printf("  amp is cv<%g>  -> compile-time mul, return %g\n",
-                            static_cast<double>(amp.get()), result);
+                std::printf("  amp is cv<%g>  -> compile-time mul, return %g\n", static_cast<double>(amp.get()), result);
                 return result;
             }
         }
         else
         {
             auto result = signal * static_cast<double>(amp.get());
-            std::printf("  amp is rv{%g} -> runtime mul, return %g\n",
-                        static_cast<double>(amp.get()), result);
+            std::printf("  amp is rv{%g} -> runtime mul, return %g\n", static_cast<double>(amp.get()), result);
             return result;
         }
     };

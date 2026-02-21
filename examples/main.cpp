@@ -1,6 +1,6 @@
-// ============================================================================
+///////////////////////////////////////////////////////
 // Examples entrypoint
-// ============================================================================
+///////////////////////////////////////////////////////
 //
 // Runs each example in sequence, or just the one you ask for by number/name:
 //
@@ -11,12 +11,12 @@
 //   examples simd
 //
 // Each example lives in its own translation unit; this file just dispatches.
-// ============================================================================
+///////////////////////////////////////////////////////
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <string>
+#include <print>
 #include <vector>
 
 namespace example_01

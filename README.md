@@ -1,38 +1,55 @@
-# ArrayUGens
+# crv
 
-Author: SSoott Carver
+A header-only C++26 library exploring DSP abstractions via heavy template
+metaprogramming: compile-time / runtime value variants, hoisting, constexpr
+directed graphs, and flexible SIMD vectorization.
 
-A simple audio volume gain plugin
+The design and motivation are described in a talk; see
+[sketches/design-notes/](sketches/design-notes/) for written notes.
 
-### Requirements
+> **Status: experimental.** This is a research / sketch codebase. APIs are
+> changing, internal include paths and namespaces are still in flux, and some
+> targets (notably the `asm` disassembly dump) are temporarily broken. See
+> [CLAUDE.md](CLAUDE.md) for the current architectural overview.
 
-- CMake >= 3.5
-- SuperCollider source code
+## Requirements
 
-### Building
+- CMake ≥ 3.23
+- A C++26 compiler — currently pinned to Homebrew clang (`/opt/homebrew/opt/llvm/bin/clang++`) in `CMakeLists.txt`
+- No external runtime dependencies (Catch2 is fetched automatically for tests)
 
-Clone the project:
+## Building
 
-    git clone https://github.com/scztt/arrayugens
-    cd arrayugens
-    mkdir build
-    cd build
+```bash
+git clone https://github.com/scztt/crv
+cd crv
 
-Then, use CMake to configure and build it:
+# Configure
+cmake -S . -B cmake-build-Debug -DCMAKE_BUILD_TYPE=Debug
 
-    cmake .. -DCMAKE_BUILD_TYPE=Release
-    cmake --build . --config Release
-    cmake --build . --config Release --target install
+# Build everything
+cmake --build cmake-build-Debug -j 4
+```
 
-You may want to manually specify the install location in the first step to point it at your
-SuperCollider extensions directory: add the option `-DCMAKE_INSTALL_PREFIX=/path/to/extensions`.
+The build is template-heavy and individual compilation units can use several
+GB of RAM. Cap parallelism with `-j 4` on machines with less than 32 GB.
 
-It's expected that the SuperCollider repo is cloned at `../supercollider` relative to this repo. If
-it's not: add the option `-DSC_PATH=/path/to/sc/source`.
+## Running
 
-### Developing
+```bash
+# Catch2 test suite
+./cmake-build-Debug/tests
 
-Use the command in `regenerate` to update CMakeLists.txt when you add or remove files from the
-project. You don't need to run it if you only change the contents of existing files. You may need to
-edit the command if you add, remove, or rename plugins, to match the new plugin paths. Run the
-script with `--help` to see all available options.
+# topic demos
+./cmake-build-Debug/examples              # all
+./cmake-build-Debug/examples 3            # by number
+./cmake-build-Debug/examples simd cv      # by short name
+./cmake-build-Debug/examples --help       # list available demos
+```
+
+## Author
+
+Scott Carver
+@scztt
+http://artificia.org
+scott at artifica.org

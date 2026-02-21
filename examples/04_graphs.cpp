@@ -1,6 +1,6 @@
-// ============================================================================
+///////////////////////////////////////////////////////
 // Example 4: Directed graphs
-// ============================================================================
+///////////////////////////////////////////////////////
 //
 // A `graph` is a description of a DAG of operations. Each node has a value
 // (a constant, or a callable that combines inputs) and a list of input nodes
@@ -23,16 +23,16 @@
 //
 // The graph SHAPE is fixed at compile time. What runs at each node, the
 // visitor pattern, and what the values mean -- all of that is yours.
-// ============================================================================
+///////////////////////////////////////////////////////
 
-#include <basic_types.hpp>
-#include <compile_time_values.hpp>
-#include <graph/digraph.hpp>
+#include <crv/basic_types.hpp>
+#include <crv/compile_time_values.hpp>
+#include <crv/graph/digraph.hpp>
 
 #include <cstdio>
 
-using namespace phs;
-using namespace phs::digraph;
+using namespace crv;
+using namespace crv::digraph;
 
 namespace example_04
 {
@@ -80,15 +80,14 @@ void run()
         {
             auto A = make_node(cv<2>);
             auto B = make_node(cv<3>);
-            auto C = make_node(cv<10>, A);    // distinct value types -> distinct nodes
+            auto C = make_node(cv<10>, A); // distinct value types -> distinct nodes
             auto D = make_node(cv<20>, B);
             return make_node(cv<30>, C, D);
         });
 
     constexpr auto chain_result = visit_fold(arithmetic, chain);
-    static_assert(unwrap_value(chain_result) == 5);  // visitor passes inputs through, sums at root
-    std::printf("Linear chain A=2, B=3 -> visit_fold sums to %d\n",
-                static_cast<int>(unwrap_value(chain_result)));
+    static_assert(unwrap_value(chain_result) == 5); // visitor passes inputs through, sums at root
+    std::printf("Linear chain A=2, B=3 -> visit_fold sums to %d\n", static_cast<int>(unwrap_value(chain_result)));
 
     // ------------------------------------------------------------------------
     // 2.  Diamond graph: A is shared.
@@ -108,9 +107,9 @@ void run()
         });
 
     constexpr auto diamond_result = visit_fold(arithmetic, diamond);
-    static_assert(unwrap_value(diamond_result) == 20);  // A reaches output twice
-    std::printf("Diamond  A=10 -> B,C -> output = %d (graph has %zu nodes)\n",
-                static_cast<int>(unwrap_value(diamond_result)), diamond.size());
+    static_assert(unwrap_value(diamond_result) == 20); // A reaches output twice
+    std::printf(
+        "Diamond  A=10 -> B,C -> output = %d (graph has %zu nodes)\n", static_cast<int>(unwrap_value(diamond_result)), diamond.size());
 
     // ------------------------------------------------------------------------
     // 3.  Operator-built graphs. node + node returns a new node whose value
@@ -121,13 +120,12 @@ void run()
         {
             auto a = make_node(cv<6>);
             auto b = make_node(cv<7>);
-            return a * b + a;            // (6 * 7) + 6 = 48
+            return a * b + a; // (6 * 7) + 6 = 48
         });
 
     constexpr auto expr_result = visit_fold(arithmetic, expression);
     static_assert(unwrap_value(expr_result) == 48);
-    std::printf("a * b + a       (a=6, b=7) = %d\n",
-                static_cast<int>(unwrap_value(expr_result)));
+    std::printf("a * b + a       (a=6, b=7) = %d\n", static_cast<int>(unwrap_value(expr_result)));
 
     // ------------------------------------------------------------------------
     // 4.  visit_fold_transform: produce a NEW graph whose values are the
@@ -139,15 +137,17 @@ void run()
     auto tagged = visit_fold_transform(
         [](auto value, auto... inputs) consteval
         {
-            if constexpr (sizeof...(inputs) == 0) return value;
-            else if constexpr (requires { value(inputs...); }) return value(inputs...);
-            else return (inputs + ...);
+            if constexpr (sizeof...(inputs) == 0)
+                return value;
+            else if constexpr (requires { value(inputs...); })
+                return value(inputs...);
+            else
+                return (inputs + ...);
         },
         diamond);
 
     std::printf("\nvisit_fold_transform: same-shape graph, each node's value relabeled\n");
-    std::printf("  new root value = %d\n",
-                static_cast<int>(unwrap_value(tagged.output_node().value)));
+    std::printf("  new root value = %d\n", static_cast<int>(unwrap_value(tagged.output_node().value)));
 
     // ------------------------------------------------------------------------
     // 5.  Inspecting the graph: size, output value.
