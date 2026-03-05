@@ -134,16 +134,48 @@ constexpr auto sin_poly(auto x)
     return x * (1.0 - x2 * (1.0 / 6.0 - x2 * (1.0 / 120.0 - x2 * (1.0 / 5040.0))));
 };
 
+// Block-aware fast sin approximation. Uses block-native arithmetic
+// (block +, *, abs, floor via __builtin) so range reduction stays in
+// SIMD registers -- no fmod PLT call, no register clobber, no spills.
+//
+// Mirrors cos_fast's structure; the only difference is no +π/2 shift.
 constexpr auto sin_fast(auto x)
 {
-    x = fmodf(x + pi, 2.0 * pi) - pi;
+    constexpr auto pi_f    = static_cast<float>(pi);
+    constexpr auto two_pi  = 2.0f * pi_f;
+    constexpr auto inv_2pi = 1.0f / two_pi;
 
-    // 5th-order minimax polynomial (Horner form)
-    const auto B = 4.0 / pi;
-    const auto C = -4.0 / (pi * pi);
-    const auto P = 0.225;
-    auto y       = B * x + C * x * abs(x);
-    return P * (y * abs(y) - y) + y;
+    // Range reduction to [-π, π] via floor (no fmod library call)
+    using x_t = std::remove_cvref_t<decltype(x)>;
+    if constexpr (simd::is_block<x_t>)
+    {
+        auto raw = ((x + pi_f) * inv_2pi).raw();
+        auto n   = x_t{ __builtin_elementwise_floor(raw) };
+        x        = x - n * two_pi;
+    }
+    else
+    {
+        auto n = std::floor((x + pi_f) * inv_2pi);
+        x      = x - n * two_pi;
+    }
+
+    // Parabola approximation of sin(x) on [-π, π]
+    constexpr auto B = 4.0 / pi;
+    constexpr auto C = -4.0 / (pi * pi);
+    constexpr auto P = 0.225;
+
+    if constexpr (simd::is_block<x_t>)
+    {
+        auto abs_x = x_t{ __builtin_elementwise_abs(x.raw()) };
+        auto y     = B * x + C * x * abs_x;
+        auto abs_y = x_t{ __builtin_elementwise_abs(y.raw()) };
+        return P * (y * abs_y - y) + y;
+    }
+    else
+    {
+        auto y = B * x + C * x * std::fabs(x);
+        return P * (y * std::fabs(y) - y) + y;
+    }
 }
 
 constexpr auto cos_pure = [](auto x)

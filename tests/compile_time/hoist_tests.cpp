@@ -45,7 +45,6 @@ TEST_CASE("Hoist Test from graph_processing.hpp", "[hoist][integration]")
 
         auto [result_row, result_col] = hoist_fn(v);
 
-        // Examples of different ways to print debug info in Catch2:
         INFO("Hoist function called " << call_count << " times"); // Only shown on failure
         WARN("Processing values: r=" << r << ", c=" << c); // Always shown
         std::cout << "Result tuple: " << std::make_tuple(result_row, result_col) << std::endl; // Captured, shown on failure or with -s
@@ -73,10 +72,8 @@ TEST_CASE("Hoist Range - Basic Functionality", "[hoist][range]")
 {
     SECTION("Range construction")
     {
-        // Test basic range construction without complex operations
         const auto range = hoist::range{ props::row_offset, props::rows };
 
-        // Check range properties
         CHECK(range.start_spec == props::row_offset);
         CHECK(range.size_spec == props::rows);
     }
@@ -95,7 +92,7 @@ TEST_CASE("Hoist Range - Basic Functionality", "[hoist][range]")
 
 TEST_CASE("Hoist Range - Multiple Ranges", "[hoist][range][multiple]")
 {
-    SECTION("Two ranges - MxN calls")
+    SECTION("Two ranges - 7x11 with default block_size=8")
     {
         using props_t        = properties<props::rows, props::cols, props::row_offset, props::col_offset>;
         const auto p         = props_t::make(7, 11, 0, 0);
@@ -110,7 +107,6 @@ TEST_CASE("Hoist Range - Multiple Ranges", "[hoist][range][multiple]")
             {
                 call_count++;
 
-                // Both row and col sizes should be compile-time constants
                 CHECK(is_cv_any<decltype(props[props::rows])>);
                 CHECK(is_cv_any<decltype(props[props::cols])>);
 
@@ -119,14 +115,13 @@ TEST_CASE("Hoist Range - Multiple Ranges", "[hoist][range][multiple]")
             },
             row_range, col_range)(p);
 
-        CHECK(call_count == 9);
+        CHECK(call_count == 28);
         CHECK(!calls.empty());
 
-        // Verify all sizes are powers of 2
         for (const auto& [row_off, row_size, col_off, col_size] : calls)
         {
-            CHECK((row_size & (row_size - 1)) == 0);
-            CHECK((col_size & (col_size - 1)) == 0);
+            CHECK((row_size == 1 || row_size == 8));
+            CHECK((col_size == 1 || col_size == 8));
         }
     }
 }
@@ -141,23 +136,20 @@ TEST_CASE("Range Partitioning Logic", "[hoist][range][partitioning]")
         {
             auto partitions = range.partitions_needed(8);
 
-            // Should have at least one partition
             CHECK(std::tuple_size_v<decltype(partitions)> >= 1);
 
-            // Check first partition
             auto [size, count] = std::get<0>(partitions);
             CHECK(is_cv_any<decltype(size)>);
             CHECK(size.get() == 8);
             CHECK(count == 1);
         }
 
-        SECTION("Size 6 partitioning")
+        SECTION("Size 6 partitioning (two_level default)")
         {
+            // Default mode is two_level: only max_size (8) and min_size (1)
+            // appear in the output. Size 6 -> {cv<8>, 0} + {cv<1>, 6} = 2 entries.
             auto partitions = range.partitions_needed(6);
-
-            // Should break down 6 into smaller power-of-2 chunks
-            // e.g., 6 = 4 + 2, so we should get partitions for 4 and 2
-            CHECK(std::tuple_size_v<decltype(partitions)> >= 2);
+            CHECK(std::tuple_size_v<decltype(partitions)> == 2);
         }
     }
 }

@@ -440,8 +440,11 @@ struct subgraph_switch_op
     }
 };
 
-template <u64 max_rows, u64 max_cols, typename value_t, typename output_node_t,
-          u64 min_rows = 1, u64 min_cols = 1>
+// subgraph_sum_op: evaluate `node` over `count` voices in batches of
+// `voice_block` × `sample_block`, summing the voice axis into the outer
+// cursor's `1 × cols` output.
+//
+template <u64 voice_block, u64 sample_block, typename value_t, typename output_node_t>
 struct subgraph_sum_op
 {
     output_node_t node;
@@ -456,44 +459,51 @@ struct subgraph_sum_op
     {
         auto inputs_tuple = std::tuple{ fwd(inputs)... };
 
-        constexpr auto rows = cursor[props::rows];
         constexpr auto cols = cursor[props::cols];
+
+        static_assert(cols % sample_block == 0, "sample_block must divide the outer cursor's cols");
 
         auto graph = make_graph(node);
 
-        using span     = properties<props::row_offset, props::col_offset, props::rows, props::cols>;
-        auto full_span = span::make(cursor[props::row_offset], cursor[props::col_offset], count, cols);
+        using result_t = simd::block<value_t, 1, cols, axis::col>;
+        result_t summed_result{ 0 };
 
-        auto summed_result = simd::block<value_t, rows, cols, axis::col>{ 0.0 };
+        const size_t row_offset = static_cast<size_t>(cursor[props::row_offset].get());
+        const size_t col_offset = static_cast<size_t>(cursor[props::col_offset].get());
 
-        hoist::hoisted_range_noinline(
-            [&](auto span)
+        // Walk one voice batch (of `vblock` voices) across all sample-block
+        // columns of the outer cursor, accumulating into summed_result.
+        auto run_voice_batch = [&]<u64 vblock>(std::integral_constant<u64, vblock>, size_t v_base)
+        {
+            for (size_t c = 0; c < cols; c += sample_block)
             {
-                constexpr auto span_rows = span[props::rows];
-                constexpr auto span_cols = span[props::cols];
+                auto visitor    = graph_visitor<vblock, sample_block, decltype(inputs_tuple)>{ inputs_tuple, v_base, col_offset + c };
+                auto result     = digraph::visit_fold(visitor, graph);
+                auto const& blk = unwrap_value(result);
+                auto folded     = blk.template fold_sum<axis::row>();
 
-                auto row_offset = span[props::row_offset];
-                auto col_offset = span[props::col_offset];
-
-                auto visitor =
-                    graph_visitor<span_rows, span_cols, decltype(inputs_tuple)>{ move(inputs_tuple), static_cast<size_t>(row_offset),
-                                                                                 static_cast<size_t>(col_offset) };
-                auto result = digraph::visit_fold(visitor, graph);
-
-                auto fold_func = [](auto const& v)
+                for (size_t cc = 0; cc < sample_block; ++cc)
                 {
-                    return v.template fold_sum<axis::row>();
-                };
-                auto folded = apply_values<fold_func>(result);
-
-                auto col_end = unwrap_value(col_offset) + span_cols;
-                for (auto col = unwrap_value(col_offset); col < col_end; ++col)
-                {
-                    summed_result.set(cv<0>, col, summed_result.at(cv<0>, col) + unwrap_value(folded).at(cv<0>, col - col_offset));
+                    summed_result.set(cv<0>, c + cc, summed_result.at(cv<0>, c + cc) + folded.at(0, cc));
                 }
-            },
-            hoist::range<props::row_offset, props::rows, max_rows, min_rows>{},
-            hoist::range<props::col_offset, props::cols, max_cols, min_cols>{})(full_span);
+            }
+        };
+
+        // Main loop: voice_block voices per batch.
+        const size_t main_count = (count / voice_block) * voice_block;
+        for (size_t v = 0; v < main_count; v += voice_block)
+        {
+            run_voice_batch(std::integral_constant<u64, voice_block>{}, row_offset + v);
+        }
+
+        // Tail: 1 voice at a time. Skipped at compile time when voice_block == 1.
+        if constexpr (voice_block > 1)
+        {
+            for (size_t v = main_count; v < count; ++v)
+            {
+                run_voice_batch(std::integral_constant<u64, 1>{}, row_offset + v);
+            }
+        }
 
         return summed_result;
     }
@@ -523,16 +533,20 @@ constexpr auto subgraph_switch(auto index, auto cursor, auto... output_nodes)
     };
 }
 
-template <u64 max_rows = 8, u64 max_cols = 8, typename result_t = double,
-          u64 min_rows = 1, u64 min_cols = 1>
-constexpr auto subgraph_sum(auto cursor, auto count, auto output_node)
+// Sum the output of `output_node` over `count` voices, in batches of
+// `voice_block` × `sample_block`. The outer cursor's `cols` must divide
+// evenly by `sample_block`. Voices that don't divide evenly by voice_block
+// are handled by a tail loop at voice_block=1.
+//
+// Call as: subgraph_sum<vblock, sblock>(count_node, cursor_node, output_node)
+template <u64 voice_block = 8, u64 sample_block = 8, typename result_t = double>
+constexpr auto subgraph_sum(auto count, auto cursor, auto output_node)
 {
-    auto ops = detail::subgraph_sum_op<max_rows, max_cols, result_t, decltype(output_node),
-                                       min_rows, min_cols>{ output_node };
+    auto ops = detail::subgraph_sum_op<voice_block, sample_block, result_t, decltype(output_node)>{ output_node };
 
     return [ops = move(ops), count, cursor](auto... inputs)
     {
-        return make_node(ops, make_node(count), make_node(cursor), make_node(inputs)...);
+        return make_node(ops, make_node(cursor), make_node(count), make_node(inputs)...);
     };
 }
 
@@ -744,6 +758,25 @@ constexpr auto broadcast_mul = make_deferrable(
                 constexpr auto broadcast_func = [](auto a, auto b)
                 {
                     return simd::broadcast_mul(a, b);
+                };
+                return apply_values<broadcast_func>(a, b);
+            },
+            make_node(a), make_node(b));
+    });
+
+// Voice-vectorized variant: result block uses axis::row layout so adjacent
+// voices (rows) pack into adjacent SIMD lanes. Pair with a partial graph that
+// feeds subgraph_sum a voice-major output -- the .2d ops will then fold N
+// voices per slot instead of N samples.
+constexpr auto broadcast_mul_row = make_deferrable(
+    [](auto a, auto b)
+    {
+        return make_node(
+            [](auto a, auto b)
+            {
+                constexpr auto broadcast_func = [](auto a, auto b)
+                {
+                    return simd::broadcast_mul<axis::row>(a, b);
                 };
                 return apply_values<broadcast_func>(a, b);
             },

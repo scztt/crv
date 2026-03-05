@@ -30,9 +30,9 @@ void run()
 {
     std::printf("=== Example 1: compile-time / runtime values ===\n\n");
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 1.  cv<V> is a value-in-a-type.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     constexpr auto zero      = cv<0.0>;
     constexpr auto forty_two = cv<42>;
 
@@ -47,9 +47,9 @@ void run()
     std::printf("cv<0.0>.get() = %g\n", zero.get());
     std::printf("cv<42>.get()  = %d\n", forty_two.get());
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 2.  runtime_value<T> is a value-in-a-field, but shares the same shape.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     auto x = runtime_value<double>{ 3.14 };
     auto n = runtime_value<int>{ 7 };
 
@@ -65,15 +65,15 @@ void run()
     static_assert(is_crv_any<decltype(zero)>);
     static_assert(is_crv_any<decltype(x)>);
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 3.  unwrap_value is the universal "give me the raw value" function.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     std::printf("\nunwrap_value works on either kind:\n");
     std::printf("  unwrap_value(cv<42>)        = %d\n", unwrap_value(forty_two));
     std::printf("  unwrap_value(rv<int>{7})    = %d\n", unwrap_value(n));
     std::printf("  unwrap_value(99) (raw int)  = %d\n", unwrap_value(99));
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 4.  apply_values: the applicative.
     //
     //     apply_values<F>(args...) does this:
@@ -83,7 +83,7 @@ void run()
     //       (b) otherwise, evaluates F at runtime and returns a runtime_value.
     //
     //     Either way, the result is wrapped in the right kind automatically.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     constexpr auto add = apply_values<[](auto a, auto b)
                                       {
                                           return a + b;
@@ -108,11 +108,11 @@ void run()
     static_assert(is_rv_any<decltype(rv_sum)>);
     std::printf("add(rv{10}, rv{4}) -> rv{%d}\n", unwrap_value(rv_sum));
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 5.  Why this is interesting: a function that takes is_crv_any can
     //     dispatch on whether its inputs are known at compile time. For
     //     example: amplitude modulation where amp==0 elides the multiply.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     auto am_dispatch = [](auto signal, is_crv_any auto amp)
     {
         if constexpr (is_cv_any<decltype(amp)>)

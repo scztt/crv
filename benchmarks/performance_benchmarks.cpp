@@ -451,265 +451,282 @@ TEST_CASE("Performance Verification Tests", "[performance][verification]")
     }
 }
 
-// Naive + graph + tables + naive_additive_synth all live in this shared header
-// so the asm-dump probes (further below, behind CRV_ASM_PROBE_BUILD) can also use them.
 #include "additive_synth_common.hpp"
 
-TEST_CASE("Subgraph performance")
+// Forward decls for asm-dump probes (definitions at end of file).
+namespace crv_probe
+{
+extern "C" void crv_probe_naive(double* out);
+extern "C" void crv_probe_naive_blocked4(double* out);
+extern "C" void crv_probe_graph_1x16_col(double* out);
+extern "C" void crv_probe_graph_4x4_row(double* out);
+} // namespace crv_probe
+
+//////////////////////////////////////////////////////////////////////////////
+// Subgraph performance: comparison of canonical subgraph_sum at various
+// (voice_block, sample_block) shapes against naive scalar reference.
+//////////////////////////////////////////////////////////////////////////////
+
+TEST_CASE("Subgraph performance", "[performance][subgraph]")
 {
     namespace n = nodes;
     using additive_synth::inputs_t;
+    using additive_synth::output_samples;
 
-    SECTION("2x2 processing")
+    auto inputs = inputs_t::make(
+        cv<additive_synth::test_count>, cv<additive_synth::test_fundamental>, cv<additive_synth::test_formant_freq>,
+        cv<additive_synth::test_formant_width>, cv<additive_synth::test_formant_amp>, cv<additive_synth::test_formant_detune>);
+
+    //////////////////////////////////////////////////////////////////////////////
+    // Run a canonical graph config and return the produced sample buffer.
+    //   vblock  -- voices per inner visit_fold (subgraph row count)
+    //   sblock  -- samples per inner visit_fold (subgraph col count, must
+    //              divide outer_cols)
+    //   outer_cols -- samples per outer visit_fold call
+    //   out_axis_v -- axis::col (sample-vectorized) or axis::row (voice-
+    //                 vectorized inner block; output is still 1×sblock col)
+    //////////////////////////////////////////////////////////////////////////////
+    auto run_graph = [&](auto vblock, auto sblock, auto outer_cols, auto out_axis_v)
     {
-        auto inputs = inputs_t::make(
-            cv<128>, // count
-            cv<90.0>, // fundamental
-            cv<560.0>, // formant_freq
-            cv<150.0>, // formant_width
-            cv<1.0>, // formant_amp
-            cv<5.0> // formant_detune
-        );
+        constexpr auto count = n::input(props::count);
+        constexpr auto sum   = n::subgraph_sum<vblock, sblock, double>(
+            count, n::cursor(), additive_synth::make_partial_graph<cv<true>, decltype(out_axis_v)::value>())(
+            n::input(props::fundamental), n::input(props::formant_freq), n::input(props::formant_width), n::input(props::formant_amp),
+            n::input(props::formant_detune));
 
-        auto run_test = [&](auto rows, auto cols, auto sub_rows, auto sub_cols)
+        constexpr auto graph = digraph::make_graph(sum);
+
+        std::array<double, output_samples> buf{};
+        for (std::size_t i = 0; i < output_samples; i += outer_cols)
         {
-            constexpr auto count = n::input(props::count);
-            constexpr auto sum   = n::subgraph_sum<sub_rows, sub_cols, double>(count, n::cursor(), additive_synth::make_partial_graph<cv<true>>())(
-                n::input(props::fundamental), n::input(props::formant_freq), n::input(props::formant_width), n::input(props::formant_amp),
-                n::input(props::formant_detune));
-
-            constexpr auto graph = digraph::make_graph(sum);
-
-            constexpr auto samples = 1024;
-            std::array<double, samples> result_buffer{};
-            for (auto i = 0; i < samples; i += cols)
+            auto result    = visit_fold(make_visitor<1, outer_cols>(inputs, 0, i), graph);
+            auto res_block = unwrap_value(result);
+            for (std::size_t j = 0; j < outer_cols; ++j)
             {
-                auto result    = visit_fold(make_visitor<rows, cols>(inputs, 0, i), graph);
-                auto res_block = unwrap_value(result);
-                for (size_t j = 0; j < cols; ++j)
-                {
-                    result_buffer[i + j] = res_block(0, j);
-                }
+                buf[i + j] = res_block(0, j);
             }
-            return result_buffer;
+        }
+        return buf;
+    };
+
+    // axis-tag helpers so the compiler can deduce out_axis_v from a value arg
+    constexpr auto axis_col = std::integral_constant<axis, axis::col>{};
+    constexpr auto axis_row = std::integral_constant<axis, axis::row>{};
+
+    SECTION("Naive reference")
+    {
+        const int count            = additive_synth::test_count;
+        const float fundamental    = additive_synth::test_fundamental;
+        const float formant_freq   = additive_synth::test_formant_freq;
+        const float formant_width  = additive_synth::test_formant_width;
+        const float formant_amp    = additive_synth::test_formant_amp;
+        const float formant_detune = additive_synth::test_formant_detune;
+
+        // Apples-to-apples naive: per-block parameter recompute via noinline
+        // boundary -- matches the graph's per-outer-block recompute exactly.
+        BENCHMARK("Naive blocked<4> (matches graph 1x4)")
+        {
+            return additive_synth::naive_additive_synth_blocked<4>(
+                count, fundamental, formant_freq, formant_width, formant_amp, formant_detune);
         };
 
-        BENCHMARK("1x1 graph, 1x1 subgraph")
+        BENCHMARK("Naive blocked<16>")
         {
-            return run_test(cv<1>, cv<1>, cv<1>, cv<1>);
+            return additive_synth::naive_additive_synth_blocked<16>(
+                count, fundamental, formant_freq, formant_width, formant_amp, formant_detune);
         };
 
-        BENCHMARK("1x4 graph, 1x4 subgraph")
+        BENCHMARK("Naive blocked<64>")
         {
-            return run_test(cv<1>, cv<4>, cv<1>, cv<4>);
-        };
-
-        BENCHMARK("4x4 graph, 16x4 subgraph")
-        {
-            return run_test(cv<4>, cv<4>, cv<16>, cv<4>);
-        };
-
-        BENCHMARK("1x4 graph, 4x1 subgraph")
-        {
-            return run_test(cv<1>, cv<4>, cv<4>, cv<1>);
-        };
-
-        BENCHMARK("1x4 graph, 8x1 subgraph")
-        {
-            return run_test(cv<1>, cv<4>, cv<8>, cv<1>);
-        };
-
-        BENCHMARK("1x4 graph, 16x1 subgraph")
-        {
-            return run_test(cv<1>, cv<4>, cv<16>, cv<1>);
-        };
-
-        BENCHMARK("1x4 graph, 32x1 subgraph")
-        {
-            return run_test(cv<1>, cv<4>, cv<32>, cv<1>);
-        };
-
-        BENCHMARK("1x2 graph, 2x2 subgraph")
-        {
-            return run_test(cv<1>, cv<2>, cv<2>, cv<2>);
-        };
-
-        BENCHMARK("1x2 graph, 8x2 subgraph")
-        {
-            return run_test(cv<1>, cv<2>, cv<8>, cv<2>);
-        };
-
-        BENCHMARK("1x2 graph, 16x2 subgraph")
-        {
-            return run_test(cv<1>, cv<2>, cv<16>, cv<2>);
-        };
-
-        BENCHMARK("1x2 graph, 32x2 subgraph")
-        {
-            return run_test(cv<1>, cv<2>, cv<32>, cv<2>);
-        };
-
-        BENCHMARK("1x4 graph, 1x1 subgraph")
-        {
-            return run_test(cv<1>, cv<4>, cv<1>, cv<1>);
-        };
-
-        BENCHMARK("1x8 graph, 1x16 subgraph")
-        {
-            return run_test(cv<1>, cv<8>, cv<1>, cv<16>);
-        };
-
-        BENCHMARK("1x16 graph, 1x16 subgraph")
-        {
-            return run_test(cv<1>, cv<16>, cv<1>, cv<16>);
+            return additive_synth::naive_additive_synth_blocked<64>(
+                count, fundamental, formant_freq, formant_width, formant_amp, formant_detune);
         };
     }
 
-    SECTION("Compare to naive implementation")
+    //////////////////////////////////////////////////////////////////////////////
+    // Sample-vectorized: partial graph emits an axis::col block, so adjacent
+    // SAMPLES pack into SIMD lanes. Sweep both vblock and (sblock=outer_cols)
+    // shapes. The outer_cols == sblock case means each visit produces one
+    // accumulator slot per output column directly.
+    //////////////////////////////////////////////////////////////////////////////
+    SECTION("Graph: sample-vectorized (axis::col)")
     {
-        // Same parameters as the graph test
-        const int count            = 128;
-        const float fundamental    = 90.0f;
-        const float formant_freq   = 560.0f;
-        const float formant_width  = 150.0f;
-        const float formant_amp    = 1.0f;
-        const float formant_detune = 5.0f;
-
-        auto naive_result = additive_synth::naive_additive_synth(count, fundamental, formant_freq, formant_width, formant_amp, formant_detune);
-
-        // Benchmark the naive version
-        BENCHMARK("Naive additive synth")
+        BENCHMARK("subgraph_sum<vblock= 1, sblock= 4>  outer 1x4")
         {
-            return additive_synth::naive_additive_synth(count, fundamental, formant_freq, formant_width, formant_amp, formant_detune);
+            return run_graph(cv<1>, cv<4>, cv<4>, axis_col);
+        };
+        BENCHMARK("subgraph_sum<vblock= 1, sblock= 8>  outer 1x8")
+        {
+            return run_graph(cv<1>, cv<8>, cv<8>, axis_col);
+        };
+        BENCHMARK("subgraph_sum<vblock= 1, sblock=16>  outer 1x16")
+        {
+            return run_graph(cv<1>, cv<16>, cv<16>, axis_col);
         };
 
-        // Basic sanity check
-        bool has_non_zero = false;
-        for (auto sample : naive_result)
+        BENCHMARK("subgraph_sum<vblock= 4, sblock= 4>  outer 1x4")
         {
-            if (std::abs(sample) > 1e-6f)
+            return run_graph(cv<4>, cv<4>, cv<4>, axis_col);
+        };
+        BENCHMARK("subgraph_sum<vblock= 8, sblock= 4>  outer 1x4")
+        {
+            return run_graph(cv<8>, cv<4>, cv<4>, axis_col);
+        };
+        BENCHMARK("subgraph_sum<vblock=16, sblock= 4>  outer 1x4")
+        {
+            return run_graph(cv<16>, cv<4>, cv<4>, axis_col);
+        };
+    }
+
+    //////////////////////////////////////////////////////////////////////////////
+    // Voice-vectorized: partial graph emits an axis::row block, so adjacent
+    // VOICES pack into SIMD lanes. Same canonical subgraph_sum -- only the
+    // partial graph's layout changes (via make_partial_graph<..., axis::row>).
+    //////////////////////////////////////////////////////////////////////////////
+    SECTION("Graph: voice-vectorized (axis::row)")
+    {
+        BENCHMARK("subgraph_sum<vblock= 2, sblock= 4>  outer 1x4   (voice-pack 2)")
+        {
+            return run_graph(cv<2>, cv<4>, cv<4>, axis_row);
+        };
+        BENCHMARK("subgraph_sum<vblock= 2, sblock= 8>  outer 1x8   (voice-pack 2)")
+        {
+            return run_graph(cv<2>, cv<8>, cv<8>, axis_row);
+        };
+        BENCHMARK("subgraph_sum<vblock= 4, sblock= 4>  outer 1x4   (voice-pack 4)")
+        {
+            return run_graph(cv<4>, cv<4>, cv<4>, axis_row);
+        };
+        BENCHMARK("subgraph_sum<vblock= 4, sblock= 8>  outer 1x8   (voice-pack 4)")
+        {
+            return run_graph(cv<4>, cv<8>, cv<8>, axis_row);
+        };
+        BENCHMARK("subgraph_sum<vblock= 8, sblock= 4>  outer 1x4   (voice-pack 8)")
+        {
+            return run_graph(cv<8>, cv<4>, cv<4>, axis_row);
+        };
+    }
+
+    //////////////////////////////////////////////////////////////////////////////
+    // Output verification: the naive and graph paths implement identical
+    // math, so for the same parameters their per-sample outputs should agree
+    // to within fast-math rounding tolerance. Confirms that the codegen
+    // optimizations have not changed observable behavior.
+    //////////////////////////////////////////////////////////////////////////////
+    SECTION("Output verification: naive vs graph")
+    {
+        auto naive_result = additive_synth::naive_additive_synth_blocked<4>(
+            additive_synth::test_count, additive_synth::test_fundamental, additive_synth::test_formant_freq,
+            additive_synth::test_formant_width, additive_synth::test_formant_amp, additive_synth::test_formant_detune);
+
+        auto verify = [&](char const* label, auto const& graph_result)
+        {
+            INFO("variant: " << label);
+            double max_abs_diff = 0.0;
+            double max_naive    = 0.0;
+            for (std::size_t i = 0; i < output_samples; ++i)
             {
-                has_non_zero = true;
-                break;
+                max_abs_diff = std::max(max_abs_diff, std::abs(graph_result[i] - naive_result[i]));
+                max_naive    = std::max(max_naive, std::abs(naive_result[i]));
             }
-        }
-        CHECK(has_non_zero);
+            INFO("max |graph - naive| = " << max_abs_diff);
+            INFO("max |naive|         = " << max_naive);
+
+            // Tolerance: ffast-math + 128-voice accumulation lets per-sample
+            // sums drift; require agreement to ~1e-6 of the signal's peak
+            // magnitude (or 1e-9 absolute, whichever is larger).
+            const double tol = std::max(1e-9, 1e-6 * max_naive);
+            CHECK(max_abs_diff <= tol);
+        };
+
+        verify("sample-vectorized <1, 16, col> outer 1x16", run_graph(cv<1>, cv<16>, cv<16>, axis_col));
+        verify("voice-vectorized  <4, 4,  row> outer 1x4", run_graph(cv<4>, cv<4>, cv<4>, axis_row));
     }
 }
 
-// ============================================================================
-// Assembly-dump probe functions
-// ============================================================================
+// ////////////////////////////////////////////////////////////////////////////
+// Assembly-dump probes
+// ////////////////////////////////////////////////////////////////////////////
 //
-// Two side-by-side implementations of the same additive synth, exposed as
-// extern "C" noinline functions so the `asm` cmake target produces clean,
-// comparable disassembly in cmake-build-*/asm/performance_benchmarks.s.
+// extern "C" + noinline + used: these survive linking and appear with clean
+// C-style symbols in the `asm` cmake target's output, suitable for op-by-op
+// codegen comparison between naive and graph at the same execution shape.
 //
-// Both write to a caller-provided output buffer so the compiler can't elide
-// the work as dead. The output is read by the caller (verified equivalent).
+// Side-by-side comparison via:
+//   cmake --build cmake-build-Release --target asm
+//   less cmake-build-Release/asm/asm_bin.s
 //
-// Usage:
-//   cmake --build cmake-build-RelWithDebInfo --target asm
-//   less cmake-build-RelWithDebInfo/asm/performance_benchmarks.s
-//
-// Compare the symbols `crv_probe_naive` and `crv_probe_graph_1x4_16x1` to
-// see codegen differences between the naive scalar loop and the "best"
-// graph config (1x4 outer block, 16x1 voice-parallel subgraph).
+// Pairs to compare:
+//   crv_probe_naive_blocked4 vs crv_probe_graph_1x16_col
+//     -- naive's apples-to-apples vs sample-vectorized graph at peak config.
+//   crv_probe_naive_blocked4 vs crv_probe_graph_4x4_row
+//     -- naive's apples-to-apples vs voice-vectorized graph at peak config.
 
 namespace crv_probe
 {
 
-// The naive scalar implementation, written through the noinline boundary.
-extern "C" __attribute__((noinline, used))
-void crv_probe_naive(double* out)
+extern "C" __attribute__((noinline, used)) void crv_probe_naive_blocked4(double* out)
 {
     using namespace additive_synth;
-    auto result = naive_additive_synth(
-        test_count, test_fundamental, test_formant_freq,
-        test_formant_width, test_formant_amp, test_formant_detune);
+    auto result = naive_additive_synth_blocked<4>(
+        test_count, test_fundamental, test_formant_freq, test_formant_width, test_formant_amp, test_formant_detune);
     for (std::size_t i = 0; i < output_samples; ++i)
     {
         out[i] = result[i];
     }
 }
 
-// The graph implementation at the best-config block shape:
-//   outer block:    1x4 (one voice, 4 samples per visit_fold call)
-//   subgraph block: 16x1 (16 voices summed per inner step, 1 sample at a time)
-//
-// Two probes here:
-//   _cascade — historical hoist (max=16, min=1): pre-instantiates 5 visitor
-//              specializations (16, 8, 4, 2, 1), but only the 16-row one runs
-//              since count=128 divides evenly. 16 × 256 = 4096 trampoline calls.
-//   _single  — collapsed hoist (max=16, min=16): one specialization only,
-//              asserts count is a multiple of 16. 1 × 256 = 256 trampoline calls.
-extern "C" __attribute__((noinline, used))
-void crv_probe_graph_1x4_16x1_cascade(double* out)
+// Sample-vectorized canonical graph at peak shape (vblock=1, sblock=16,
+// axis::col). One voice per visit, 16 samples in flight per .2d pair.
+extern "C" __attribute__((noinline, used)) void crv_probe_graph_1x16_col(double* out)
 {
     using namespace crv;
     using namespace additive_synth;
     namespace n = crv::nodes;
 
     auto inputs = inputs_t::make(
-        cv<test_count>,
-        cv<test_fundamental>,
-        cv<test_formant_freq>,
-        cv<test_formant_width>,
-        cv<test_formant_amp>,
-        cv<test_formant_detune>);
+        cv<test_count>, cv<test_fundamental>, cv<test_formant_freq>, cv<test_formant_width>, cv<test_formant_amp>, cv<test_formant_detune>);
 
     constexpr auto count = n::input(props::count);
-    constexpr auto sum   = n::subgraph_sum<16, 1, double, 1, 1>(
-        count, n::cursor(), make_partial_graph<cv<true>>())(
-            n::input(props::fundamental), n::input(props::formant_freq),
-            n::input(props::formant_width), n::input(props::formant_amp),
-            n::input(props::formant_detune));
+    constexpr auto sum   = n::subgraph_sum<1, 16, double>(count, n::cursor(), make_partial_graph<cv<true>, axis::col>())(
+        n::input(props::fundamental), n::input(props::formant_freq), n::input(props::formant_width), n::input(props::formant_amp),
+        n::input(props::formant_detune));
 
     constexpr auto graph = digraph::make_graph(sum);
-
-    constexpr std::size_t cols = 4;
-    for (std::size_t i = 0; i < output_samples; i += cols)
+    for (std::size_t i = 0; i < output_samples; i += 16)
     {
-        auto result    = visit_fold(make_visitor<1, cols>(inputs, 0, i), graph);
+        auto result    = visit_fold(make_visitor<1, 16>(inputs, 0, i), graph);
         auto res_block = unwrap_value(result);
-        for (std::size_t j = 0; j < cols; ++j)
+        for (std::size_t j = 0; j < 16; ++j)
         {
             out[i + j] = res_block(0, j);
         }
     }
 }
 
-extern "C" __attribute__((noinline, used))
-void crv_probe_graph_1x4_16x1_single(double* out)
+// Voice-vectorized canonical graph at peak shape (vblock=4, sblock=4,
+// axis::row). Four voices per visit packed into adjacent SIMD lanes; the
+// fold step collapses voices into the sample-axis accumulator.
+extern "C" __attribute__((noinline, used)) void crv_probe_graph_4x4_row(double* out)
 {
     using namespace crv;
     using namespace additive_synth;
     namespace n = crv::nodes;
 
     auto inputs = inputs_t::make(
-        cv<test_count>,
-        cv<test_fundamental>,
-        cv<test_formant_freq>,
-        cv<test_formant_width>,
-        cv<test_formant_amp>,
-        cv<test_formant_detune>);
+        cv<test_count>, cv<test_fundamental>, cv<test_formant_freq>, cv<test_formant_width>, cv<test_formant_amp>, cv<test_formant_detune>);
 
     constexpr auto count = n::input(props::count);
-    // max_rows = min_rows = 16: one specialization, asserts 128 % 16 == 0.
-    constexpr auto sum   = n::subgraph_sum<16, 1, double, 16, 1>(
-        count, n::cursor(), make_partial_graph<cv<true>>())(
-            n::input(props::fundamental), n::input(props::formant_freq),
-            n::input(props::formant_width), n::input(props::formant_amp),
-            n::input(props::formant_detune));
+    constexpr auto sum   = n::subgraph_sum<4, 4, double>(count, n::cursor(), make_partial_graph<cv<true>, axis::row>())(
+        n::input(props::fundamental), n::input(props::formant_freq), n::input(props::formant_width), n::input(props::formant_amp),
+        n::input(props::formant_detune));
 
     constexpr auto graph = digraph::make_graph(sum);
-
-    constexpr std::size_t cols = 4;
-    for (std::size_t i = 0; i < output_samples; i += cols)
+    for (std::size_t i = 0; i < output_samples; i += 4)
     {
-        auto result    = visit_fold(make_visitor<1, cols>(inputs, 0, i), graph);
+        auto result    = visit_fold(make_visitor<1, 4>(inputs, 0, i), graph);
         auto res_block = unwrap_value(result);
-        for (std::size_t j = 0; j < cols; ++j)
+        for (std::size_t j = 0; j < 4; ++j)
         {
             out[i + j] = res_block(0, j);
         }

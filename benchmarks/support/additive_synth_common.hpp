@@ -47,17 +47,16 @@ namespace additive_synth
 // Number of samples produced by one benchmark / probe call.
 constexpr std::size_t output_samples = 1024;
 
-// The fixed test parameters (matched between graph + naive).
-constexpr int    test_count            = 128;
-constexpr double test_fundamental      = 90.0;
-constexpr double test_formant_freq     = 560.0;
-constexpr double test_formant_width    = 150.0;
-constexpr double test_formant_amp      = 1.0;
-constexpr double test_formant_detune   = 5.0;
+constexpr int test_count             = 64;
+constexpr double test_fundamental    = 40.0;
+constexpr double test_formant_freq   = 1200.0;
+constexpr double test_formant_width  = 2200.0;
+constexpr double test_formant_amp    = 1.0;
+constexpr double test_formant_detune = 5.0;
 
 using inputs_t = crv::properties<
-    crv::props::count, crv::props::fundamental, crv::props::formant_freq,
-    crv::props::formant_width, crv::props::formant_amp, crv::props::formant_detune>;
+    crv::props::count, crv::props::fundamental, crv::props::formant_freq, crv::props::formant_width, crv::props::formant_amp,
+    crv::props::formant_detune>;
 
 // Sine lookup tables (used only by the cv<false>/table branch of make_partial_graph).
 struct tables
@@ -71,8 +70,7 @@ struct tables
             std::array<double, 512> result{};
             for (std::size_t i = 0; i < result.size(); ++i)
             {
-                result[i] = crv::math::sin<crv::math::sin_algo::poly>(
-                    (static_cast<double>(i) / 1024.0) * 2.0 * crv::math::pi);
+                result[i] = crv::math::sin<crv::math::sin_algo::poly>((static_cast<double>(i) / 1024.0) * 2.0 * crv::math::pi);
             }
             return result;
         }();
@@ -86,8 +84,7 @@ struct tables
             std::array<double, big_table_size> result{};
             for (std::size_t i = 0; i < result.size(); ++i)
             {
-                result[i] = crv::math::sin<crv::math::sin_algo::poly>(
-                    (static_cast<double>(i) / 1024.0) * 2.0 * crv::math::pi);
+                result[i] = crv::math::sin<crv::math::sin_algo::poly>((static_cast<double>(i) / 1024.0) * 2.0 * crv::math::pi);
             }
             return result;
         }();
@@ -95,52 +92,67 @@ struct tables
     }
 };
 
-// Naive scalar reference: one sample at a time, one voice at a time.
-// Same math as the graph version's cv<true> (sin-approx) branch.
-inline std::array<double, output_samples> naive_additive_synth(
-    int count, double fundamental, double formant_freq,
-    double formant_width, double formant_amp, double formant_detune)
+template <std::size_t block_size>
+__attribute__((noinline)) inline void naive_synth_block(
+    double* out, std::size_t block_offset, int count, double fundamental, double formant_freq, double formant_width, double formant_amp,
+    double formant_detune)
 {
-    std::array<double, output_samples> result{};
-
+    // Per-block voice-constant recompute -- matches the graph's per-outer-
+    // block recompute, so per-iteration work and live state are equivalent.
     const double formant_freq_min = formant_freq - (formant_width / 2.0);
     const double formant_freq_max = formant_freq + (formant_width / 2.0);
     const double width            = formant_freq_max - formant_freq_min;
     const double width_sq         = width * width;
+    const double coeff_quad       = -4.0 / width_sq;
+    const double coeff_linear     = 4.0 * (formant_freq_min + formant_freq_max) / width_sq;
+    const double coeff_const      = -4.0 * formant_freq_min * formant_freq_max / width_sq;
 
-    const double coeff_quad   = -4.0 / width_sq;
-    const double coeff_linear = 4.0 * (formant_freq_min + formant_freq_max) / width_sq;
-    const double coeff_const  = -4.0 * formant_freq_min * formant_freq_max / width_sq;
-
-    for (std::size_t sample_idx = 0; sample_idx < output_samples; ++sample_idx)
+    for (std::size_t s = 0; s < block_size; ++s)
     {
         double sample_sum = 0.0;
-        const double time = static_cast<double>(sample_idx) / 44100.0;
+        const double time = static_cast<double>(block_offset + s) / 44100.0;
 
         for (int voice = 0; voice < count; ++voice)
         {
-            const double freq = fundamental * (1.0 + voice);
-
+            const double freq          = fundamental * (1.0 + voice);
             const double formant_curve = coeff_quad * freq * freq + coeff_linear * freq + coeff_const;
             const double amp           = formant_amp * formant_curve;
             const double detune_amount = formant_detune * formant_curve;
             const double detuned_freq  = freq + detune_amount;
-
-            const double phase      = detuned_freq * time;
-            const double sine_value = crv::math::sin<crv::math::sin_algo::fast>(phase);
-
+            const double phase         = detuned_freq * time;
+            const double sine_value    = crv::math::sin<crv::math::sin_algo::fast>(phase);
             sample_sum += amp * sine_value;
         }
 
-        result[sample_idx] = sample_sum;
+        out[block_offset + s] = sample_sum;
     }
+}
 
+template <std::size_t block_size>
+inline auto naive_additive_synth_blocked(
+    int count, double fundamental, double formant_freq, double formant_width, double formant_amp, double formant_detune)
+    -> std::array<double, output_samples>
+{
+    static_assert(output_samples % block_size == 0, "block_size must evenly divide output_samples");
+
+    std::array<double, output_samples> result{};
+    for (std::size_t block = 0; block < output_samples; block += block_size)
+    {
+        naive_synth_block<block_size>(result.data(), block, count, fundamental, formant_freq, formant_width, formant_amp, formant_detune);
+    }
     return result;
 }
 
 // Build the per-voice partial graph node. use_sine_approx selects between
 // sin-approx (cv<true>, what we benchmark) and table lookup (cv<false>).
-template <auto use_sine_approx = crv::cv<true>>
+//
+// `out_axis` controls the layout of the final R×C result block. Either layout
+// is consumed correctly by `subgraph_sum` (the row/col fold handles both):
+//   axis::col (default) -> samples pack into adjacent SIMD lanes
+//                          (works well for voice_block == 1, sample_block > 1)
+//   axis::row           -> voices pack into adjacent SIMD lanes
+//                          (works well for voice_block > 1)
+template <auto use_sine_approx = crv::cv<true>, crv::axis out_axis = crv::axis::col>
 inline constexpr auto make_partial_graph()
 {
     namespace n = crv::nodes;
@@ -167,9 +179,7 @@ inline constexpr auto make_partial_graph()
 
     auto width         = formant_freq_max - formant_freq_min;
     auto formant_curve = n::polynomial(
-        freqs,
-        n::n(cv<-4>) / (width * width),
-        n::n(cv<4>) * (formant_freq_min + formant_freq_max) / (width * width),
+        freqs, n::n(cv<-4>) / (width * width), n::n(cv<4>) * (formant_freq_min + formant_freq_max) / (width * width),
         (n::n(cv<-4>) * formant_freq_min) * formant_freq_max / (width * width));
     auto amps          = formant_amp * formant_curve;
     auto detune        = formant_detune * formant_curve;
@@ -177,9 +187,22 @@ inline constexpr auto make_partial_graph()
 
     if constexpr (use_sine_approx)
     {
-        auto phase = n::broadcast_mul(detuned_freqs, col_steps) / n::n(cv<44100.0>);
-        auto sig   = n::sin_fast(n::pi() * phase);
-        return n::broadcast_mul(amps, sig);
+        // Phase formula must match naive's `detuned_freq * (sample_idx / 44100)`
+        // -- no implicit pi factor here. (Neither side represents a physical
+        // frequency; this is just a deterministic-but-arbitrary sine waveform
+        // generator for benchmarking.)
+        if constexpr (out_axis == axis::row)
+        {
+            auto phase = n::broadcast_mul_row(detuned_freqs, col_steps) / n::n(cv<44100.0>);
+            auto sig   = n::sin_fast(phase);
+            return n::broadcast_mul_row(amps, sig);
+        }
+        else
+        {
+            auto phase = n::broadcast_mul(detuned_freqs, col_steps) / n::n(cv<44100.0>);
+            auto sig   = n::sin_fast(phase);
+            return n::broadcast_mul(amps, sig);
+        }
     }
     else
     {

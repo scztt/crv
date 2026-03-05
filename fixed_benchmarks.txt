@@ -1,0 +1,118 @@
+Filters: "Subgraph performance"
+Randomness seeded to: 4290212751
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+benchmarks is a Catch2 v3.8.1 host application.
+Run with -? for options
+
+-------------------------------------------------------------------------------
+Subgraph performance
+  Naive reference
+-------------------------------------------------------------------------------
+/Volumes/chrys-rescue/_final/_code/crv/benchmarks/performance_benchmarks.cpp:547
+...............................................................................
+
+benchmark name                       samples       iterations    est run time
+                                     mean          low mean      high mean
+                                     std dev       low std dev   high std dev
+-------------------------------------------------------------------------------
+Naive (compiler-hoisted -- ceiling)            100             1     5.9279 ms 
+                                        61.3048 us    60.8011 us    62.0273 us 
+                                        3.04382 us    2.31291 us     4.2629 us 
+                                                                               
+Naive blocked<4> (matches graph                                                
+1x4)                                           100             1     5.8924 ms 
+                                        59.2107 us    58.6432 us    59.9437 us 
+                                        3.27508 us    2.63537 us    4.08679 us 
+                                                                               
+Naive blocked<16>                              100             1     6.0173 ms 
+                                         63.591 us    62.8314 us    64.4814 us 
+                                        4.17526 us    3.62219 us    4.91317 us 
+                                                                               
+Naive blocked<64>                              100             1     5.9906 ms 
+                                        59.0505 us    58.7397 us    59.4893 us 
+                                        1.86199 us    1.44176 us     2.4578 us 
+                                                                               
+
+-------------------------------------------------------------------------------
+Subgraph performance
+  Graph: sample-vectorized (axis::col)
+-------------------------------------------------------------------------------
+/Volumes/chrys-rescue/_final/_code/crv/benchmarks/performance_benchmarks.cpp:592
+...............................................................................
+
+benchmark name                       samples       iterations    est run time
+                                     mean          low mean      high mean
+                                     std dev       low std dev   high std dev
+-------------------------------------------------------------------------------
+subgraph_sum<vblock= 1, sblock= 4>                                             
+outer 1x4                                      100             1     4.6556 ms 
+                                        45.5239 us    45.3768 us    45.7602 us 
+                                        939.702 ns    616.576 ns      1.346 us 
+                                                                               
+subgraph_sum<vblock= 1, sblock= 8>                                             
+outer 1x8                                      100             1     4.3644 ms 
+                                        42.4198 us    42.1465 us    42.9115 us 
+                                        1.82057 us    1.16832 us    2.82114 us 
+                                                                               
+subgraph_sum<vblock= 1, sblock=16>                                             
+outer 1x16                                     100             1     3.7621 ms 
+                                        40.1935 us    38.9711 us    42.7789 us 
+                                        8.65035 us    4.81761 us    14.0036 us 
+                                                                               
+subgraph_sum<vblock= 4, sblock= 4>                                             
+outer 1x4                                      100             1     5.5388 ms 
+                                        39.2073 us    38.7844 us    39.8877 us 
+                                        2.69597 us    1.91051 us    4.27395 us 
+                                                                               
+subgraph_sum<vblock= 8, sblock= 4>                                             
+outer 1x4                                      100             1    62.1782 ms 
+                                        623.199 us    618.992 us    628.215 us 
+                                        23.3488 us    19.9682 us    32.0409 us 
+                                                                               
+subgraph_sum<vblock=16, sblock= 4>                                             
+outer 1x4                                      100             1    101.874 ms 
+                                        1.05544 ms    1.04907 ms    1.06313 ms 
+                                        35.6985 us    29.9565 us    44.8482 us 
+                                                                               
+
+-------------------------------------------------------------------------------
+Subgraph performance
+  Graph: voice-vectorized (axis::row)
+-------------------------------------------------------------------------------
+/Volumes/chrys-rescue/_final/_code/crv/benchmarks/performance_benchmarks.cpp:614
+...............................................................................
+
+benchmark name                       samples       iterations    est run time
+                                     mean          low mean      high mean
+                                     std dev       low std dev   high std dev
+-------------------------------------------------------------------------------
+subgraph_sum<vblock= 2, sblock= 4>                                             
+outer 1x4   (voice-pack 2)                     100             1     5.1175 ms 
+                                        48.8652 us    48.7223 us    49.1835 us 
+                                        1.02642 us    564.366 ns    1.88016 us 
+                                                                               
+subgraph_sum<vblock= 2, sblock= 8>                                             
+outer 1x8   (voice-pack 2)                     100             1     4.2425 ms 
+                                        42.6856 us    42.1277 us    43.5469 us 
+                                        3.47919 us    2.60036 us    5.46316 us 
+                                                                               
+subgraph_sum<vblock= 4, sblock= 4>                                             
+outer 1x4   (voice-pack 4)                     100             1      4.103 ms 
+                                        42.8785 us    42.1552 us     45.039 us 
+                                        5.77755 us    1.97872 us    12.4308 us 
+                                                                               
+subgraph_sum<vblock= 4, sblock= 8>                                             
+outer 1x8   (voice-pack 4)                     100             1    120.656 ms 
+                                        1.19427 ms    1.18846 ms    1.20055 ms 
+                                        30.6668 us    27.6072 us    34.3197 us 
+                                                                               
+subgraph_sum<vblock= 8, sblock= 4>                                             
+outer 1x4   (voice-pack 8)                     100             1    122.486 ms 
+                                         1.1999 ms    1.19277 ms    1.20788 ms 
+                                         38.639 us    34.3814 us     44.464 us 
+                                                                               
+
+////////////////////////////////////////////////////////////////////////////===
+All tests passed (2 assertions in 1 test case)
+

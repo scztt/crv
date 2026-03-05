@@ -66,7 +66,7 @@ void run()
 {
     std::printf("=== Example 4: directed graphs ===\n\n");
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 1.  Build a simple graph from constants.
     //
     //     make_node(value, inputs...) creates a node whose `value` is the
@@ -74,7 +74,7 @@ void run()
     //
     //     make_graph(output_node) walks the dependency graph from `output`
     //     and builds a description.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     constexpr auto chain = make_graph(
         []() consteval
         {
@@ -89,14 +89,14 @@ void run()
     static_assert(unwrap_value(chain_result) == 5); // visitor passes inputs through, sums at root
     std::printf("Linear chain A=2, B=3 -> visit_fold sums to %d\n", static_cast<int>(unwrap_value(chain_result)));
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 2.  Diamond graph: A is shared.
     //
     //     Each `make_node` produces a node whose id is derived from its TYPE.
     //     Two nodes with the same value type AND the same input ids end up
     //     with the same id -- they ARE the same node. We give B and C distinct
     //     value types (cv<11> vs cv<12>) so they stay separate.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     constexpr auto diamond = make_graph(
         []() consteval
         {
@@ -111,10 +111,10 @@ void run()
     std::printf(
         "Diamond  A=10 -> B,C -> output = %d (graph has %zu nodes)\n", static_cast<int>(unwrap_value(diamond_result)), diamond.size());
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 3.  Operator-built graphs. node + node returns a new node whose value
     //     is the addition lambda. Lets you write DSP-flavored code:
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     constexpr auto expression = make_graph(
         []() consteval
         {
@@ -127,13 +127,13 @@ void run()
     static_assert(unwrap_value(expr_result) == 48);
     std::printf("a * b + a       (a=6, b=7) = %d\n", static_cast<int>(unwrap_value(expr_result)));
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 4.  visit_fold_transform: produce a NEW graph whose values are the
     //     visitor's outputs.  The result has the same shape, but each node's
     //     `value` is whatever the visitor returned for it.
     //
     //     Tagging every node with its computed integer value.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     auto tagged = visit_fold_transform(
         [](auto value, auto... inputs) consteval
         {
@@ -149,12 +149,12 @@ void run()
     std::printf("\nvisit_fold_transform: same-shape graph, each node's value relabeled\n");
     std::printf("  new root value = %d\n", static_cast<int>(unwrap_value(tagged.output_node().value)));
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 5.  Inspecting the graph: size, output value.
     //
     //     Each node has a uid based on its TYPE -- two structurally identical
     //     nodes have the same id, which is why diamond's A is shared.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     std::printf("\nGraph inspection (diamond):\n");
     std::printf("  size = %zu nodes\n", diamond.size());
 

@@ -180,37 +180,35 @@ auto for_each(func_t function, blocks_t... blocks) -> decltype(auto)
 //   M×N  with  M×1   ->  M×N           (col vector broadcast across cols)
 //
 // Anything else is rejected as UB-prone -- be explicit at the call site instead.
-template <typename a_t, typename b_t, typename op_t>
+//
+// `out_axis` controls the storage layout of the result. Default is axis::col
+// (samples-along-contiguous-memory). Pass axis::row to get a voice-vectorized
+// layout where adjacent rows pack into adjacent SIMD lanes.
+template <axis out_axis = axis::col, typename a_t, typename b_t, typename op_t>
 constexpr auto broadcast_op(const a_t& a, const b_t& b, op_t op)
 {
     constexpr size_t result_rows = a_t::rows > b_t::rows ? a_t::rows : b_t::rows;
     constexpr size_t result_cols = a_t::cols > b_t::cols ? a_t::cols : b_t::cols;
 
-    constexpr bool is_same_shape      = (a_t::rows == b_t::rows && a_t::cols == b_t::cols);
-    constexpr bool is_outer_product   = (a_t::rows == 1 && b_t::cols == 1) ||
-                                        (a_t::cols == 1 && b_t::rows == 1);
-    constexpr bool is_row_vec_broadcast = (a_t::rows > 1 && a_t::cols > 1 &&
-                                           b_t::rows == 1 && b_t::cols == a_t::cols) ||
-                                          (b_t::rows > 1 && b_t::cols > 1 &&
-                                           a_t::rows == 1 && a_t::cols == b_t::cols);
-    constexpr bool is_col_vec_broadcast = (a_t::rows > 1 && a_t::cols > 1 &&
-                                           b_t::cols == 1 && b_t::rows == a_t::rows) ||
-                                          (b_t::rows > 1 && b_t::cols > 1 &&
-                                           a_t::cols == 1 && a_t::rows == b_t::rows);
-    static_assert(is_same_shape || is_outer_product || is_row_vec_broadcast || is_col_vec_broadcast,
+    constexpr bool is_same_shape        = (a_t::rows == b_t::rows && a_t::cols == b_t::cols);
+    constexpr bool is_outer_product     = (a_t::rows == 1 && b_t::cols == 1) || (a_t::cols == 1 && b_t::rows == 1);
+    constexpr bool is_row_vec_broadcast = (a_t::rows > 1 && a_t::cols > 1 && b_t::rows == 1 && b_t::cols == a_t::cols)
+                                          || (b_t::rows > 1 && b_t::cols > 1 && a_t::rows == 1 && a_t::cols == b_t::cols);
+    constexpr bool is_col_vec_broadcast = (a_t::rows > 1 && a_t::cols > 1 && b_t::cols == 1 && b_t::rows == a_t::rows)
+                                          || (b_t::rows > 1 && b_t::cols > 1 && a_t::cols == 1 && a_t::rows == b_t::rows);
+    static_assert(
+        is_same_shape || is_outer_product || is_row_vec_broadcast || is_col_vec_broadcast,
         "Invalid broadcast shapes. Allowed: same-shape elementwise, 1×N×M×1 (outer), "
         "M×N×1×N (row broadcast), M×N×M×1 (col broadcast).");
 
-    using result_t = block<typename a_t::value_type, result_rows, result_cols, axis::col>;
+    using result_t = block<typename a_t::value_type, result_rows, result_cols, out_axis>;
     result_t result{};
 
     for (size_t row = 0; row < result_rows; ++row)
     {
         for (size_t col = 0; col < result_cols; ++col)
         {
-            result.set(row, col,
-                op(a[row % a_t::rows, col % a_t::cols],
-                   b[row % b_t::rows, col % b_t::cols]));
+            result.set(row, col, op(a[row % a_t::rows, col % a_t::cols], b[row % b_t::rows, col % b_t::cols]));
         }
     }
 
@@ -263,25 +261,28 @@ constexpr auto greater_than_equal = [](const auto& a, const auto& b)
 
 } // namespace ops
 
-// Convenience functions for common operations
+template <axis out_axis = axis::col>
 constexpr auto broadcast_add(const auto& row_vec, const auto& col_vec)
 {
-    return broadcast_op(row_vec, col_vec, ops::add);
+    return broadcast_op<out_axis>(row_vec, col_vec, ops::add);
 }
 
+template <axis out_axis = axis::col>
 constexpr auto broadcast_mul(const auto& row_vec, const auto& col_vec)
 {
-    return broadcast_op(row_vec, col_vec, ops::mul);
+    return broadcast_op<out_axis>(row_vec, col_vec, ops::mul);
 }
 
+template <axis out_axis = axis::col>
 constexpr auto broadcast_sub(const auto& row_vec, const auto& col_vec)
 {
-    return broadcast_op(row_vec, col_vec, ops::sub);
+    return broadcast_op<out_axis>(row_vec, col_vec, ops::sub);
 }
 
+template <axis out_axis = axis::col>
 constexpr auto broadcast_div(const auto& row_vec, const auto& col_vec)
 {
-    return broadcast_op(row_vec, col_vec, ops::div);
+    return broadcast_op<out_axis>(row_vec, col_vec, ops::div);
 }
 
 } // namespace detail

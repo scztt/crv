@@ -180,11 +180,10 @@ struct block
         }
         else if constexpr (fold_axis == axis::row && axis_v == axis::row)
         {
-            // Case 3: Row-major storage, folding rows
-            // { 1, 3
-            //   2, 4 } -> { 1 + 2, 3 + 4 }, axis::col
-            // Use chunk_sum to add corresponding elements from each row
-            auto reduced = simd::chunk_reduce<cols, T, total_size>(value);
+            // Case 3: Row-major storage, folding rows.
+            //
+            // Output: block<T, 1, cols, axis::col> backed by vector<T, cols>.
+            auto reduced = simd::chunk_reduce<rows, T, total_size>(value);
             return result_t{ reduced };
         }
         else // fold_axis == axis::col && axis_v == axis::col

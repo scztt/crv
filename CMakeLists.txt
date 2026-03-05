@@ -125,8 +125,15 @@ target_compile_options(crv INTERFACE ${WARNING_FLAGS})
 target_precompile_headers(crv INTERFACE include/crv/prefix.hpp)
 
 # Debug configuration
+#
+# Note: do NOT add -O0 via the `crv` INTERFACE library. crv is header-only and
+# its INTERFACE options propagate to every consumer, including asm_bin -- whose
+# carefully-set -O3 would be overridden by a trailing -O0 from this block.
+# Apply per-target instead (see the individual add_executable() blocks below).
 if(CMAKE_BUILD_TYPE MATCHES "Debug")
-    target_compile_options(crv INTERFACE -g -O0 -fno-omit-frame-pointer)
+    set(CRV_DEBUG_FLAGS -g -O0 -fno-omit-frame-pointer)
+else()
+    set(CRV_DEBUG_FLAGS)
 endif()
 ####################################################################################################
 
@@ -168,6 +175,8 @@ target_link_libraries(tests
 # Set up prefix header for tests
 target_precompile_headers(tests PRIVATE include/crv/prefix.hpp)
 
+target_compile_options(tests PRIVATE ${CRV_DEBUG_FLAGS})
+
 ####################################################################################################
 
 
@@ -188,6 +197,8 @@ target_link_libraries(examples
 )
 
 target_precompile_headers(examples PRIVATE include/crv/prefix.hpp)
+
+target_compile_options(examples PRIVATE ${CRV_DEBUG_FLAGS})
 ####################################################################################################
 
 ####################################################################################################
@@ -281,6 +292,7 @@ target_include_directories(asm_bin PRIVATE benchmarks/ benchmarks/support/ tests
 target_compile_options(asm_bin PRIVATE
     -O3
     -flto
+    -ffast-math       # match the benchmarks target so FMA fusion happens here too
     -march=native
     -fvectorize
     -fslp-vectorize

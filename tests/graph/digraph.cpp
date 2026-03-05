@@ -102,8 +102,10 @@ TEST_CASE("visit_fold: sum of two leaves", "[digraph][visit_fold]")
 
     constexpr auto sum_visitor = [](auto value, auto... inputs) consteval -> int
     {
-        if constexpr (sizeof...(inputs) == 0) return value;
-        else return (inputs + ...);
+        if constexpr (sizeof...(inputs) == 0)
+            return value;
+        else
+            return (inputs + ...);
     };
 
     STATIC_CHECK(visit_fold(sum_visitor, graph) == 8);
@@ -122,8 +124,10 @@ TEST_CASE("visit_fold: diamond delivers shared node's result twice", "[digraph][
 
     constexpr auto pass_through = [](auto value, auto... inputs) consteval -> int
     {
-        if constexpr (sizeof...(inputs) == 0) return value;
-        else return (inputs + ...);
+        if constexpr (sizeof...(inputs) == 0)
+            return value;
+        else
+            return (inputs + ...);
     };
 
     STATIC_CHECK(visit_fold(pass_through, graph) == 20); // A reaches the root via B and C
@@ -138,7 +142,12 @@ TEST_CASE("visit_fold: input_token + cv_func for external inputs", "[digraph][vi
         {
             auto in_1 = make_node(input_token<0>{});
             auto in_2 = make_node(input_token<1>{});
-            return make_node(cv_func<[](float a, float b) { return a * b; }>, in_1, in_2);
+            return make_node(
+                cv_func<[](float a, float b)
+                        {
+                            return a * b;
+                        }>,
+                in_1, in_2);
         });
 
     STATIC_CHECK(graph.size() == 3);
@@ -180,7 +189,10 @@ TEST_CASE("visit_map: sum outputs of two independent graphs", "[digraph][visit_m
     constexpr auto g1 = make_graph(make_node(cv<10>));
     constexpr auto g2 = make_graph(make_node(cv<20>));
 
-    auto adder = [](auto... values) { return (values + ... + 0); };
+    auto adder = [](auto... values)
+    {
+        return (values + ... + 0);
+    };
 
     auto result = visit_map(adder, g1, g2);
     CHECK(result.output() == 30);

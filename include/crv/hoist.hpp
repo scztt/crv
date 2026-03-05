@@ -252,14 +252,6 @@ constexpr auto hoist_one_impl(auto function, auto properties, auto replacement)
     }
 };
 
-// noinline trampoline: breaks clang's template instantiation chain by forcing
-// each specialization to be instantiated independently.
-template <typename F, typename Props>
-__attribute__((noinline)) void noinline_trampoline(F const& f, Props props)
-{
-    f(props);
-}
-
 constexpr auto hoist_one_range(auto function, const auto properties, auto range)
 {
     auto offset     = properties[range.start_spec].get();
@@ -275,26 +267,6 @@ constexpr auto hoist_one_range(auto function, const auto properties, auto range)
                 static_assert(is_cv_any<decltype(size)>);
                 auto new_properties = properties.set(range.start_spec, offset).as_const(range.size_spec, size);
                 function(new_properties);
-                offset = offset + size;
-            }
-        });
-}
-
-constexpr auto hoist_one_range_noinline(auto function, const auto properties, auto range)
-{
-    auto offset     = properties[range.start_spec].get();
-    auto size_value = properties[range.size_spec];
-    auto ranges     = range.partitions_needed(size_value.get());
-
-    iterated_call<std::tuple_size_v<decltype(ranges)>>(
-        [&](auto i)
-        {
-            auto [size, count] = std::get<i>(ranges);
-            for (int j = 0; j < count; ++j)
-            {
-                static_assert(is_cv_any<decltype(size)>);
-                auto new_properties = properties.set(range.start_spec, offset).as_const(range.size_spec, size);
-                noinline_trampoline(function, new_properties);
                 offset = offset + size;
             }
         });
@@ -332,17 +304,20 @@ struct values
     }
 };
 
-// Partitions a runtime size into a cascade of power-of-two cv chunks down to
-// `min_size`. Each chunk size pre-instantiates a separate visitor specialization,
-// so picking `min_size = max_size` collapses the cascade to a single specialization
-// (zero remainder permitted at runtime — asserts otherwise).
+// Partitions a runtime size into TWO cv chunk sizes: `block_size` and 1.
 //
-// Defaults: max_size = 8, min_size = 1. That gives the historical behavior:
-// chunks 8, 4, 2, 1, handling any remainder.
+// Main loop runs at `block_size`; the tail loop runs at 1 for the remaining
+// `count % block_size` units. Exactly two specializations of the hoisted body
+// -- no cascade depth, no need for a noinline trampoline.
 //
-// To get one specialization (one function call per partition), set
-// `min_size == max_size` and ensure the input size divides evenly.
-template <auto start_spec_v, auto size_spec_v, i32 max_size = 8, i32 min_size = 1>
+// (Earlier versions of this struct supported a `bisect` mode that broke the
+// remainder into a chain of power-of-two chunks, and required a noinline
+// trampoline to avoid SIGSEGVing clang's frontend on heavy graph bodies.
+// That mode is gone -- the trampoline cost was not worth the marginal saved
+// tail iterations.)
+//
+// Default block_size = 8. Set `block_size = 1` to disable batching entirely.
+template <auto start_spec_v, auto size_spec_v, i32 block_size = 8>
 struct range
 {
     static constexpr auto size_spec  = size_spec_v;
@@ -351,9 +326,7 @@ struct range
 
     static_assert(std::is_integral_v<value_t>);
     static_assert(std::is_same_v<value_t, typename decltype(size_spec)::storage>);
-    static_assert(detail::is_power_of_two(max_size), "max_size must be a power of two.");
-    static_assert(detail::is_power_of_two(min_size), "min_size must be a power of two.");
-    static_assert(min_size <= max_size, "min_size must be <= max_size.");
+    static_assert(detail::is_power_of_two(block_size), "block_size must be a power of two.");
 
     range(auto...)
     {
@@ -366,31 +339,27 @@ struct range
         count_t count;
     };
 
-    template <auto partition_size = max_size>
-        requires(detail::is_power_of_two(partition_size) && (partition_size <= max_size))
     static constexpr auto partitions_needed(auto size)
     {
-        if constexpr (partition_size == min_size)
+        if constexpr (block_size == 1)
         {
-            // Bottom of the cascade. Caller responsible for ensuring the size
-            // divides evenly by min_size; any remainder is silently dropped.
-            // (TODO: add an opt-in runtime assert here once we settle on an
-            // assertion path that's compatible with both cv and rv `size`.)
-            auto count_for_size = size / partition_size;
-            return std::tuple{ partition{ cv<partition_size>, count_for_size } };
+            // Degenerate case: only one partition size, no tail needed.
+            return std::tuple{ partition{ cv<1>, size } };
         }
         else
         {
-            auto count_for_size = size / partition_size;
-            auto remainder      = size - (count_for_size * partition_size);
-            auto p              = partition{ cv<partition_size>, count_for_size };
-            return std::tuple_cat(std::tuple{ p }, partitions_needed<partition_size / 2>(remainder));
+            auto main_count = size / block_size;
+            auto tail_count = size - (main_count * block_size);
+            return std::tuple{
+                partition{ cv<block_size>, main_count },
+                partition{ cv<1>, tail_count },
+            };
         }
     }
 };
 
-template <typename start_spec_t, typename size_spec_t, typename max_size_t>
-range(start_spec_t, size_spec_t, max_size_t) -> range<start_spec_t{}, size_spec_t{}, max_size_t::static_value>;
+template <typename start_spec_t, typename size_spec_t, typename block_size_t>
+range(start_spec_t, size_spec_t, block_size_t) -> range<start_spec_t{}, size_spec_t{}, block_size_t::static_value>;
 
 template <typename start_spec_t, typename size_spec_t>
 range(start_spec_t, size_spec_t) -> range<start_spec_t{}, size_spec_t{}>;
@@ -435,32 +404,6 @@ constexpr auto hoisted_range(auto const& function, auto const& range, auto const
                 [&](auto new_properties)
                 {
                     return hoisted_range(function, ranges...)(new_properties);
-                },
-                properties, range);
-        };
-    }
-}
-
-// noinline variant: the innermost call to the user function goes through a noinline
-// trampoline. Use this when the hoisted function body triggers deep template instantiation
-// that would otherwise overflow clang's stack (e.g. visit_fold on complex graphs).
-constexpr auto hoisted_range_noinline(auto const& function, auto const& range, auto const&... ranges)
-{
-    if constexpr (sizeof...(ranges) == 0)
-    {
-        return [=](auto properties)
-        {
-            return detail::hoist_one_range_noinline(function, properties, range);
-        };
-    }
-    else
-    {
-        return [=](auto properties)
-        {
-            detail::hoist_one_range(
-                [&](auto new_properties)
-                {
-                    return hoisted_range_noinline(function, ranges...)(new_properties);
                 },
                 properties, range);
         };

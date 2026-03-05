@@ -56,9 +56,9 @@ void run()
 {
     std::printf("=== Example 5: SIMD vectorization ===\n\n");
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 1.  Construct a block. Arithmetic ops are defined element-wise.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     simd::block<float, 2, 4, axis::col> a{
         { 1.0f, 2.0f, 3.0f, 4.0f },
         { 5.0f, 6.0f, 7.0f, 8.0f },
@@ -76,19 +76,19 @@ void run()
     print_block("a + b", sum);
     print_block("a * b", prod);
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 2.  Fill constructor: every element gets the same value.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     simd::block<float, 1, 8, axis::col> ones(1.0f); // explicit fill ctor
     print_block("\nfilled block (one value)", ones);
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 3.  Slicing: extract a smaller block at a (row, col) offset.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     auto inner = a.template slice<2, 2>(0, 1);
     print_block("\nslice<2,2>(0, 1) from a", inner);
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 4.  block_memory describes a backing buffer.
     //
     //     block_memory<T>::make(ptr, alignment, rows, cols, row_stride, col_stride)
@@ -96,7 +96,7 @@ void run()
     //     Any of those can be cv. When alignment is cv, slice() can produce
     //     a new view whose alignment is *also* cv -- so you get compile-time
     //     alignment correctness without runtime checks.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     alignas(16) static const float buffer[4] = { 1.0f, 2.0f, 3.0f, 4.0f };
 
     constexpr auto mem = block_memory<float>::make(
@@ -114,21 +114,21 @@ void run()
     // beyond the empty-class overhead.
     std::printf("\nblock_memory (all-cv metadata): sizeof = %zu\n", sizeof(mem));
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 5.  load_simd: pull a SIMD block out of the buffer.
     //
     //     load_simd<R, C>(row_offset, col_offset) returns simd::block<T, R, C>.
     //     When the offsets and the buffer's alignment are all cv, the new
     //     alignment is computed at compile time -- no runtime alignment math.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     auto loaded = mem.load_simd<1, 4>(cv<0>, cv<0>);
     print_block("\nload_simd<1,4>(0, 0)", loaded);
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 6.  Axis matters for layout. axis::col stores columns contiguously,
     //     axis::row stores rows contiguously. Same data, different vector
     //     packing -- which affects which axis can be efficiently parallelized.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     simd::block<float, 4, 4, axis::col> m_col{
         { 1, 2, 3, 4 },
         { 5, 6, 7, 8 },
@@ -145,7 +145,7 @@ void run()
     print_block("\nsame 4x4 data, axis::col storage", m_col);
     print_block("same 4x4 data, axis::row storage", m_row);
 
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     // 7.  Different block shapes for the same op.
     //
     //     Imagine processing 8 samples for 4 voices:
@@ -156,7 +156,7 @@ void run()
     //     The slides' point: which is faster depends on the operation (e.g.
     //     IIR filters can't vectorize across time but can across voices),
     //     and you'd test different layouts empirically with benchmarks.
-    // ------------------------------------------------------------------------
+    //////////////////////////////////////////////////////////////////////////////-
     std::printf("\nDifferent block shapes (same logical 4 voices x 8 samples):\n");
 
     simd::block<float, 1, 8, axis::col> time_block{
