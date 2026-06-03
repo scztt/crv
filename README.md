@@ -4,13 +4,11 @@ A header-only C++26 library exploring DSP abstractions via heavy template
 metaprogramming: compile-time / runtime value variants, hoisting, constexpr
 directed graphs, and flexible SIMD vectorization.
 
-The design and motivation are described in a talk; see
-[sketches/design-notes/](sketches/design-notes/) for written notes.
+The design and motivation are described in a talk at ADC 2025 [design-notes/SLIDES.md](talk).
 
 > **Status: experimental.** This is a research / sketch codebase. APIs are
 > changing, internal include paths and namespaces are still in flux, and some
-> targets (notably the `asm` disassembly dump) are temporarily broken. See
-> [CLAUDE.md](CLAUDE.md) for the current architectural overview.
+> targets (notably the `asm` disassembly dump) are temporarily broken.
 
 ## Requirements
 
